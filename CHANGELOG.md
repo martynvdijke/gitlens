@@ -1,3 +1,10 @@
+## [1.47.14](https://github.com/martynvdijke/gitlens/compare/v1.47.13...v1.47.14) (2026-12-05)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#103](https://github.com/martynvdijke/gitlens/issues/103)) ([7169a23](https://github.com/martynvdijke/gitlens/commit/7169a237615eaab5b126ea348998d109efd26130))
+
 ## [1.47.13](https://github.com/martynvdijke/gitlens/compare/v1.47.12...v1.47.13) (2026-12-04)
 
 
