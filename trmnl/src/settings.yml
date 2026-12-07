@@ -27,12 +27,9 @@ custom_fields:
     help_text: Please include http:// or https://
   - keyname: bio
     name: About This Plugin
-    category: entertainment
+    category: programming
     field_type: author_bio
-    description: >-
-      Latest releases and CI failures from your GitLens instance, right on
-      your desk. Shows the newest release tags and which repositories are
-      failing their workflows.
+    description: "Keep an eye on your repositories without opening a dashboard. This plugin surfaces the newest release tags and the CI workflows that are currently failing across a self-hosted GitLens instance. It fits full, half, and quadrant layouts and refreshes on a short interval, making it useful beside a desk or in a homelab. Configure the GitLens address and any required token once, then let the wall display tell you when a pipeline needs attention."
     github_url: https://github.com/martynvdijke/gitlens
     learn_more_url: https://gitlens.vandijke.xyz/
     email_address: martyn@vandijke.xyz
