@@ -1,3 +1,10 @@
+# [1.48.0](https://github.com/martynvdijke/gitlens/compare/v1.47.14...v1.48.0) (2026-12-07)
+
+
+### Features
+
+* **trmnl:** polish plugin metadata and layout ([56a0079](https://github.com/martynvdijke/gitlens/commit/56a0079eaf2600e53f1a8b9648218a2917d2b7b8))
+
 ## [1.47.14](https://github.com/martynvdijke/gitlens/compare/v1.47.13...v1.47.14) (2026-12-05)
 
 
