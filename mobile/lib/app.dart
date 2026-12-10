@@ -29,8 +29,64 @@ class GitLensApp extends ConsumerWidget {
       home: auth.loading
           ? const _LaunchScreen()
           : auth.signedIn
-              ? const HomeShell()
-              : const OnboardingScreen(),
+          ? const HomeShell()
+          : auth.fatalStartup
+          ? _StartupErrorScreen(
+              message: auth.error ?? 'Could not read the saved login.',
+            )
+          : const OnboardingScreen(),
+    );
+  }
+}
+
+/// Shown when startup restore could not read the secure storage. Offers a
+/// retry instead of leaving the app stuck on the splash screen.
+class _StartupErrorScreen extends ConsumerWidget {
+  const _StartupErrorScreen({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(
+      body: BrandBackdrop(
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const GitLensMark(size: 64),
+                  const SizedBox(height: 24),
+                  const Text(
+                    'Could not finish starting up',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    message,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: gitLensMuted,
+                      height: 1.45,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 22),
+                  FilledButton.icon(
+                    onPressed: () =>
+                        ref.read(authProvider.notifier).retryRestore(),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -47,8 +103,48 @@ class _LaunchScreen extends StatelessWidget {
           children: [
             GitLensMark(size: 76),
             SizedBox(height: 22),
-            SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2)),
+            SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReconnectBanner extends StatelessWidget {
+  const _ReconnectBanner({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: gitLensSurface,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.cloud_off_outlined,
+                size: 18,
+                color: gitLensMuted,
+              ),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Offline — showing your saved sign-in. Reconnecting…',
+                  style: TextStyle(fontSize: 12.5, color: gitLensMuted),
+                ),
+              ),
+              TextButton(onPressed: onRetry, child: const Text('Retry')),
+            ],
+          ),
         ),
       ),
     );
@@ -65,7 +161,12 @@ class HomeShell extends ConsumerStatefulWidget {
 class _HomeShellState extends ConsumerState<HomeShell> {
   int _index = 0;
 
-  static const _titles = ['Repositories', 'Pull requests', 'Activity', 'Metrics'];
+  static const _titles = [
+    'Repositories',
+    'Pull requests',
+    'Activity',
+    'Metrics',
+  ];
 
   @override
   void initState() {
@@ -83,7 +184,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   }
 
   void _onForegroundMessage() {
-    final notification = PushService.instance.foregroundMessage.value?.notification;
+    final notification =
+        PushService.instance.foregroundMessage.value?.notification;
     if (notification == null || !mounted) return;
     final title = notification.title?.trim();
     final body = notification.body?.trim();
@@ -98,19 +200,33 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             children: [
               Row(
                 children: [
-                  const Icon(Icons.notifications_active_outlined, size: 16, color: gitLensGreen),
+                  const Icon(
+                    Icons.notifications_active_outlined,
+                    size: 16,
+                    color: gitLensGreen,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       (title == null || title.isEmpty) ? 'GitLens' : title,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                      ),
                     ),
                   ),
                 ],
               ),
               if (body != null && body.isNotEmpty) ...[
                 const SizedBox(height: 4),
-                Text(body, style: const TextStyle(fontSize: 12, color: gitLensMuted, height: 1.35)),
+                Text(
+                  body,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: gitLensMuted,
+                    height: 1.35,
+                  ),
+                ),
               ],
             ],
           ),
@@ -120,7 +236,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final pages = const [ReposScreen(), PrsScreen(), FeedScreen(), MetricsScreen()];
+    final auth = ref.watch(authProvider);
+    final pages = const [
+      ReposScreen(),
+      PrsScreen(),
+      FeedScreen(),
+      MetricsScreen(),
+    ];
     return Scaffold(
       appBar: AppBar(
         title: Row(
@@ -138,15 +260,43 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ),
         ],
       ),
-      body: BrandBackdrop(child: IndexedStack(index: _index, children: pages)),
+      body: Column(
+        children: [
+          if (auth.reconnecting)
+            _ReconnectBanner(
+              onRetry: () => ref.read(authProvider.notifier).reconnectNow(),
+            ),
+          Expanded(
+            child: BrandBackdrop(
+              child: IndexedStack(index: _index, children: pages),
+            ),
+          ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (value) => setState(() => _index = value),
         destinations: const [
-          NavigationDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder), label: 'Repos'),
-          NavigationDestination(icon: Icon(Icons.merge_type_outlined), selectedIcon: Icon(Icons.merge_type), label: 'PRs'),
-          NavigationDestination(icon: Icon(Icons.bolt_outlined), selectedIcon: Icon(Icons.bolt), label: 'Activity'),
-          NavigationDestination(icon: Icon(Icons.insights_outlined), selectedIcon: Icon(Icons.insights), label: 'Metrics'),
+          NavigationDestination(
+            icon: Icon(Icons.folder_outlined),
+            selectedIcon: Icon(Icons.folder),
+            label: 'Repos',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.merge_type_outlined),
+            selectedIcon: Icon(Icons.merge_type),
+            label: 'PRs',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.bolt_outlined),
+            selectedIcon: Icon(Icons.bolt),
+            label: 'Activity',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.insights_outlined),
+            selectedIcon: Icon(Icons.insights),
+            label: 'Metrics',
+          ),
         ],
       ),
     );
@@ -162,11 +312,16 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     String? deleteError;
     var deleting = false;
 
-    Future<void> confirmDelete(BuildContext sheetContext, StateSetter setSheetState) async {
+    Future<void> confirmDelete(
+      BuildContext sheetContext,
+      StateSetter setSheetState,
+    ) async {
       final messenger = ScaffoldMessenger.of(sheetContext);
       final confirm = confirmController.text.trim();
       if (confirm.isEmpty || confirm != username) {
-        setSheetState(() => deleteError = 'Type your username exactly to confirm.');
+        setSheetState(
+          () => deleteError = 'Type your username exactly to confirm.',
+        );
         return;
       }
       final approved = await showDialog<bool>(
@@ -181,7 +336,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: danger, foregroundColor: Colors.white),
+              style: FilledButton.styleFrom(
+                backgroundColor: danger,
+                foregroundColor: Colors.white,
+              ),
               onPressed: () => Navigator.of(dialogContext).pop(true),
               child: const Text('Delete'),
             ),
@@ -198,7 +356,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         if (sheetContext.mounted) Navigator.of(sheetContext).pop();
         await PushService.instance.unregister();
         await ref.read(authProvider.notifier).logout();
-        messenger.showSnackBar(const SnackBar(content: Text('Account deleted.')));
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Account deleted.')),
+        );
       } on ApiException catch (e) {
         if (!sheetContext.mounted) return;
         setSheetState(() {
@@ -218,11 +378,18 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       context: context,
       isScrollControlled: true,
       backgroundColor: gitLensSurface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) => SingleChildScrollView(
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: EdgeInsets.fromLTRB(22, 18, 22, 24 + MediaQuery.of(context).viewInsets.bottom),
+          padding: EdgeInsets.fromLTRB(
+            22,
+            18,
+            22,
+            24 + MediaQuery.of(context).viewInsets.bottom,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -231,7 +398,10 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 child: Container(
                   width: 38,
                   height: 4,
-                  decoration: BoxDecoration(color: gitLensBorder, borderRadius: BorderRadius.circular(99)),
+                  decoration: BoxDecoration(
+                    color: gitLensBorder,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
                 ),
               ),
               const SizedBox(height: 18),
@@ -243,37 +413,76 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(auth.user?.name.isNotEmpty == true ? auth.user!.name : auth.user?.username ?? 'GitLens',
-                            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-                        Text(auth.baseUrl ?? '', style: const TextStyle(fontSize: 12, color: gitLensMuted)),
+                        Text(
+                          auth.user?.name.isNotEmpty == true
+                              ? auth.user!.name
+                              : auth.user?.username ?? 'GitLens',
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          auth.baseUrl ?? '',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: gitLensMuted,
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  StatusPill(label: auth.user?.role ?? 'user', color: gitLensBlue),
+                  StatusPill(
+                    label: auth.user?.role ?? 'user',
+                    color: gitLensBlue,
+                  ),
                 ],
               ),
               const Divider(height: 30),
               if (createdToken != null) ...[
-                const Text('API token created', style: TextStyle(fontWeight: FontWeight.w700)),
+                const Text(
+                  'API token created',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
                 const SizedBox(height: 6),
-                const Text('Copy it now — the server only shows it once.', style: TextStyle(fontSize: 12, color: gitLensMuted)),
+                const Text(
+                  'Copy it now — the server only shows it once.',
+                  style: TextStyle(fontSize: 12, color: gitLensMuted),
+                ),
                 const SizedBox(height: 8),
-                SelectableText(createdToken!, style: const TextStyle(fontFamily: 'monospace', fontSize: 12, color: gitLensGreen)),
+                SelectableText(
+                  createdToken!,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                    color: gitLensGreen,
+                  ),
+                ),
                 const Divider(height: 30),
               ],
               TextField(
                 controller: nameController,
-                decoration: const InputDecoration(labelText: 'New API token name', prefixIcon: Icon(Icons.key)),
+                decoration: const InputDecoration(
+                  labelText: 'New API token name',
+                  prefixIcon: Icon(Icons.key),
+                ),
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
                 onPressed: () async {
                   try {
-                    final token = await ref.read(apiClientProvider).createApiToken(nameController.text.trim().isEmpty ? 'Android app' : nameController.text.trim());
+                    final token = await ref
+                        .read(apiClientProvider)
+                        .createApiToken(
+                          nameController.text.trim().isEmpty
+                              ? 'Android app'
+                              : nameController.text.trim(),
+                        );
                     setSheetState(() => createdToken = token);
                   } catch (e) {
                     if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text('$e')));
                     }
                   }
                 },
@@ -283,11 +492,22 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               const Divider(height: 30),
               const _NotificationSettings(),
               const Divider(height: 30),
-              const Text('Delete account', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: danger)),
+              const Text(
+                'Delete account',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: danger,
+                ),
+              ),
               const SizedBox(height: 6),
               const Text(
                 'Removes your profile, tokens, sessions, tracked repositories and derived history. This is immediate and cannot be undone. The only administrator cannot delete the last admin account.',
-                style: TextStyle(fontSize: 12, color: gitLensMuted, height: 1.45),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: gitLensMuted,
+                  height: 1.45,
+                ),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -295,28 +515,47 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 autocorrect: false,
                 enableSuggestions: false,
                 decoration: InputDecoration(
-                  labelText: 'Type ${username.isEmpty ? 'your username' : username} to confirm',
+                  labelText:
+                      'Type ${username.isEmpty ? 'your username' : username} to confirm',
                   prefixIcon: const Icon(Icons.badge_outlined),
                   errorText: deleteError,
                 ),
               ),
               const SizedBox(height: 10),
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: danger, foregroundColor: Colors.white),
-                onPressed: deleting ? null : () => confirmDelete(sheetContext, setSheetState),
+                style: FilledButton.styleFrom(
+                  backgroundColor: danger,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: deleting
+                    ? null
+                    : () => confirmDelete(sheetContext, setSheetState),
                 icon: deleting
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
                     : const Icon(Icons.delete_forever_outlined, size: 18),
-                label: Text(deleting ? 'Deleting…' : 'Delete account permanently'),
+                label: Text(
+                  deleting ? 'Deleting…' : 'Delete account permanently',
+                ),
               ),
               const SizedBox(height: 10),
               SelectableText(
                 'Privacy policy: ${auth.baseUrl ?? ''}/privacy\nAccount deletion: ${auth.baseUrl ?? ''}/account/delete',
-                style: const TextStyle(fontSize: 11, color: gitLensMuted, height: 1.4),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: gitLensMuted,
+                  height: 1.4,
+                ),
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
-                style: FilledButton.styleFrom(backgroundColor: danger, foregroundColor: Colors.white),
+                style: FilledButton.styleFrom(
+                  backgroundColor: danger,
+                  foregroundColor: Colors.white,
+                ),
                 onPressed: () async {
                   Navigator.of(sheetContext).pop();
                   await PushService.instance.unregister();
@@ -343,7 +582,8 @@ class _NotificationSettings extends ConsumerStatefulWidget {
   const _NotificationSettings();
 
   @override
-  ConsumerState<_NotificationSettings> createState() => _NotificationSettingsState();
+  ConsumerState<_NotificationSettings> createState() =>
+      _NotificationSettingsState();
 }
 
 class _NotificationSettingsState extends ConsumerState<_NotificationSettings> {
@@ -389,13 +629,17 @@ class _NotificationSettingsState extends ConsumerState<_NotificationSettings> {
       _error = null;
     });
     try {
-      final updated = await ref.read(apiClientProvider).updateNotificationPrefs(_prefs);
+      final updated = await ref
+          .read(apiClientProvider)
+          .updateNotificationPrefs(_prefs);
       if (!mounted) return;
       setState(() {
         _prefs = updated;
         _saving = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notification preferences saved.')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Notification preferences saved.')),
+      );
     } on ApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -424,9 +668,20 @@ class _NotificationSettingsState extends ConsumerState<_NotificationSettings> {
       visualDensity: VisualDensity.compact,
       title: Text(
         title,
-        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: enabled ? null : gitLensMuted),
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: enabled ? null : gitLensMuted,
+        ),
       ),
-      subtitle: Text(subtitle, style: const TextStyle(fontSize: 11.5, color: gitLensMuted, height: 1.35)),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(
+          fontSize: 11.5,
+          color: gitLensMuted,
+          height: 1.35,
+        ),
+      ),
       value: value,
       onChanged: enabled ? onChanged : null,
     );
@@ -444,7 +699,10 @@ class _NotificationSettingsState extends ConsumerState<_NotificationSettings> {
         Row(
           children: [
             const Expanded(
-              child: Text('Notifications', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              child: Text(
+                'Notifications',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+              ),
             ),
             if (!_loading && !_saving)
               StatusPill(
@@ -462,7 +720,13 @@ class _NotificationSettingsState extends ConsumerState<_NotificationSettings> {
         if (_loading)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 16),
-            child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+            child: Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
           )
         else ...[
           Container(
@@ -478,7 +742,9 @@ class _NotificationSettingsState extends ConsumerState<_NotificationSettings> {
                   title: 'Push notifications',
                   subtitle: 'Activity feed alerts on this device.',
                   value: master,
-                  onChanged: (value) => setState(() => _prefs = _prefs.copyWith(notificationsEnabled: value)),
+                  onChanged: (value) => setState(
+                    () => _prefs = _prefs.copyWith(notificationsEnabled: value),
+                  ),
                 ),
                 const Divider(height: 1),
                 _toggle(
@@ -486,44 +752,65 @@ class _NotificationSettingsState extends ConsumerState<_NotificationSettings> {
                   subtitle: 'Deliver pushes to this phone.',
                   value: _prefs.notifyAndroid,
                   enabled: master,
-                  onChanged: (value) => setState(() => _prefs = _prefs.copyWith(notifyAndroid: value)),
+                  onChanged: (value) => setState(
+                    () => _prefs = _prefs.copyWith(notifyAndroid: value),
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 14),
-          const Text('NOTIFY ME ABOUT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: gitLensMuted, letterSpacing: 0.6)),
+          const Text(
+            'NOTIFY ME ABOUT',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: gitLensMuted,
+              letterSpacing: 0.6,
+            ),
+          ),
           const SizedBox(height: 2),
           _toggle(
             title: 'Releases',
             subtitle: 'A new release is published.',
             value: _prefs.notifyRelease,
             enabled: eventsEnabled,
-            onChanged: (value) => setState(() => _prefs = _prefs.copyWith(notifyRelease: value)),
+            onChanged: (value) =>
+                setState(() => _prefs = _prefs.copyWith(notifyRelease: value)),
           ),
           _toggle(
             title: 'Merged pull requests',
             subtitle: 'A pull request is merged.',
             value: _prefs.notifyPrMerge,
             enabled: eventsEnabled,
-            onChanged: (value) => setState(() => _prefs = _prefs.copyWith(notifyPrMerge: value)),
+            onChanged: (value) =>
+                setState(() => _prefs = _prefs.copyWith(notifyPrMerge: value)),
           ),
           _toggle(
             title: 'Build failures',
             subtitle: 'A workflow run fails.',
             value: _prefs.notifyWorkflowFailure,
             enabled: eventsEnabled,
-            onChanged: (value) => setState(() => _prefs = _prefs.copyWith(notifyWorkflowFailure: value)),
+            onChanged: (value) => setState(
+              () => _prefs = _prefs.copyWith(notifyWorkflowFailure: value),
+            ),
           ),
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(_error!, style: const TextStyle(fontSize: 12, color: _danger, height: 1.4)),
+            Text(
+              _error!,
+              style: const TextStyle(fontSize: 12, color: _danger, height: 1.4),
+            ),
           ],
           const SizedBox(height: 10),
           FilledButton.icon(
             onPressed: _saving ? null : _save,
             icon: _saving
-                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
                 : const Icon(Icons.save_outlined, size: 18),
             label: Text(_saving ? 'Saving…' : 'Save notification preferences'),
           ),
@@ -532,4 +819,3 @@ class _NotificationSettingsState extends ConsumerState<_NotificationSettings> {
     );
   }
 }
-
