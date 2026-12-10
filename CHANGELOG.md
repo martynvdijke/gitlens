@@ -1,3 +1,10 @@
+## [1.48.3](https://github.com/martynvdijke/gitlens/compare/v1.48.2...v1.48.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* **auth:** keep login across restarts and offline starts ([f1cc7d0](https://github.com/martynvdijke/gitlens/commit/f1cc7d03533436f0e0fd0857c59807601f62a084))
+
 ## [1.48.2](https://github.com/martynvdijke/gitlens/compare/v1.48.1...v1.48.2) (2026-12-10)
 
 ## [1.48.1](https://github.com/martynvdijke/gitlens/compare/v1.48.0...v1.48.1) (2026-12-08)
