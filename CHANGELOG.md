@@ -1,3 +1,10 @@
+## [1.48.5](https://github.com/martynvdijke/gitlens/compare/v1.48.4...v1.48.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* **play-store:** fail the release when the Play upload fails ([2aa7ee6](https://github.com/martynvdijke/gitlens/commit/2aa7ee6a58558505a313b1c902a230a92fb450fe))
+
 ## [1.48.4](https://github.com/martynvdijke/gitlens/compare/v1.48.3...v1.48.4) (2026-12-11)
 
 ## [1.48.3](https://github.com/martynvdijke/gitlens/compare/v1.48.2...v1.48.3) (2026-12-10)
