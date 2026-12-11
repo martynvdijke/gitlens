@@ -1,3 +1,10 @@
+## [1.48.6](https://github.com/martynvdijke/gitlens/compare/v1.48.5...v1.48.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* **play-store:** use the tracks input and publish to the closed testing track ([f443779](https://github.com/martynvdijke/gitlens/commit/f443779df87eac435429c54441ce78fd80e3f3dc))
+
 ## [1.48.5](https://github.com/martynvdijke/gitlens/compare/v1.48.4...v1.48.5) (2026-12-11)
 
 
