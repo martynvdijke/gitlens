@@ -3,40 +3,39 @@
     <div class="col col--start">
       <div class="item">
         <span class="value">{{ total_repos | default: 0 }}</span>
-        <span class="label label--small">repos</span>
+        <span class="label label--small lg:label--base">repos</span>
       </div>
       <div class="item">
         <span class="value">{{ total_releases | default: 0 }}</span>
-        <span class="label label--small">releases</span>
+        <span class="label label--small lg:label--base">releases</span>
       </div>
     </div>
     <div class="col col--start">
       <div class="item">
         <span class="value">{{ failing_repos | default: 0 }}</span>
-        <span class="label label--small">failing</span>
+        <span class="label label--small lg:label--base">failing</span>
       </div>
       <div class="item">
         <span class="value">{{ workflow_pass_rate | default: 0 }}%</span>
-        <span class="label label--small">pass</span>
+        <span class="label label--small lg:label--base">pass</span>
       </div>
     </div>
   </div>
 
   <div class="divider--h"></div>
 
-  <span class="label label--small">Latest releases</span>
+  <span class="label label--small lg:label--base">Latest releases</span>
   {% if latest_releases.size > 0 %}
     {% for release in latest_releases limit: 1 %}
       <div class="item">
-        <span class="value value--xsmall">{{ release.tag }}</span>
+        <span class="value value--xsmall lg:value--base">{{ release.tag }}</span>
       </div>
     {% endfor %}
   {% else %}
-    <span class="value value--xsmall">—</span>
+    <span class="value value--xsmall lg:value--base">—</span>
   {% endif %}
 </div>
 
 <div class="title_bar">
-  <img class="image" width="32" src="{{ trmnl.plugin_settings.custom_fields_values.url | default: 'https://gitlens.vandijke.xyz' }}/static/logo.svg" />
   <span class="title">GitLens</span>
 </div>

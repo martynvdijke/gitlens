@@ -1,37 +1,39 @@
-<div class="layout layout--col layout--stretch gap--small">
+<div class="layout layout--col gap--medium">
   <div class="grid grid--cols-2">
     <div class="col col--start">
       <div class="item">
-        <span class="value value--large">{{ total_repos | default: 0 }}</span>
-        <span class="label label--small">repos</span>
+        <span class="value value--large lg:value--xlarge">{{ total_repos | default: 0 }}</span>
+        <span class="label label--small lg:label--base">repos</span>
       </div>
       <div class="item">
-        <span class="value value--large">{{ total_releases | default: 0 }}</span>
-        <span class="label label--small">releases</span>
+        <span class="value value--large lg:value--xlarge">{{ total_releases | default: 0 }}</span>
+        <span class="label label--small lg:label--base">releases</span>
       </div>
     </div>
     <div class="col col--start">
       <div class="item">
-        <span class="value value--large">{{ failing_repos | default: 0 }}</span>
-        <span class="label label--small">failing</span>
+        <span class="value value--large lg:value--xlarge">{{ failing_repos | default: 0 }}</span>
+        <span class="label label--small lg:label--base">failing</span>
       </div>
       <div class="item">
-        <span class="value value--large">{{ workflow_pass_rate | default: 0 }}%</span>
-        <span class="label label--small">pass rate</span>
+        <span class="value value--large lg:value--xlarge">{{ workflow_pass_rate | default: 0 }}%</span>
+        <span class="label label--small lg:label--base">pass rate</span>
       </div>
     </div>
   </div>
 
   <div class="divider--h"></div>
 
-  <div class="grid grid--cols-2">
+  <div class="grid grid--cols-2 grow">
     <div class="col col--start">
-      <span class="label label--small">Latest releases</span>
+      <span class="label label--small lg:label--base">Latest releases</span>
       {% if latest_releases.size > 0 %}
-        {% for release in latest_releases limit: 4 %}
-          <div class="item">
-            <span class="content">{{ release.full_name }}</span>
-            <span class="value value--xsmall">{{ release.tag }}</span>
+        {% for release in latest_releases limit: 8 %}
+          <div class="item{% if forloop.index > 4 %} hidden lg:flex{% endif %}">
+            <div class="content">
+              <span class="description lg:description--xlarge" data-clamp="1">{{ release.full_name }}</span>
+              <span class="label lg:label--base">{{ release.tag }}</span>
+            </div>
           </div>
         {% endfor %}
       {% else %}
@@ -39,12 +41,14 @@
       {% endif %}
     </div>
     <div class="col col--start">
-      <span class="label label--small">Failing repos</span>
+      <span class="label label--small lg:label--base">Failing repos</span>
       {% if failing_repo_list.size > 0 %}
-        {% for repo in failing_repo_list limit: 4 %}
-          <div class="item">
-            <span class="content">{{ repo.full_name }}</span>
-            <span class="value value--xsmall">{{ repo.workflow_status }}</span>
+        {% for repo in failing_repo_list limit: 8 %}
+          <div class="item{% if forloop.index > 4 %} hidden lg:flex{% endif %}">
+            <div class="content">
+              <span class="description lg:description--xlarge" data-clamp="1">{{ repo.full_name }}</span>
+              <span class="label lg:label--base">{{ repo.workflow_status }}</span>
+            </div>
           </div>
         {% endfor %}
       {% else %}
@@ -55,6 +59,5 @@
 </div>
 
 <div class="title_bar">
-  <img class="image" width="40" src="{{ trmnl.plugin_settings.custom_fields_values.url | default: 'https://gitlens.vandijke.xyz' }}/static/logo.svg" />
   <span class="title">GitLens{% if generated_at %} · {{ generated_at | date: "%b %d" }}{% endif %}</span>
 </div>
