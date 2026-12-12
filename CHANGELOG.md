@@ -1,3 +1,10 @@
+# [1.49.0](https://github.com/martynvdijke/gitlens/compare/v1.48.7...v1.49.0) (2026-12-12)
+
+
+### Features
+
+* **app:** show the app version in settings ([6a37f56](https://github.com/martynvdijke/gitlens/commit/6a37f56b20bbd1bdaeda65c849b120cf160a4866))
+
 ## [1.48.7](https://github.com/martynvdijke/gitlens/compare/v1.48.6...v1.48.7) (2026-12-12)
 
 
