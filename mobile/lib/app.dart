@@ -12,6 +12,7 @@ import 'features/onboarding/onboarding_screen.dart';
 import 'features/prs/prs_screen.dart';
 import 'features/repos/repos_screen.dart';
 import 'src/notifications/push_service.dart';
+import 'ui/app_version_label.dart';
 import 'ui/brand.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -564,6 +565,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 icon: const Icon(Icons.logout, size: 18),
                 label: const Text('Sign out'),
               ),
+              const AppVersionLabel(),
             ],
           ),
         ),
