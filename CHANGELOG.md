@@ -1,3 +1,10 @@
+## [1.48.7](https://github.com/martynvdijke/gitlens/compare/v1.48.6...v1.48.7) (2026-12-12)
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/mattn/go-sqlite3 to v1.14.54 ([#107](https://github.com/martynvdijke/gitlens/issues/107)) ([ef5ad41](https://github.com/martynvdijke/gitlens/commit/ef5ad41ede4a7e888dfdeb5322df7c162cff2721))
+
 ## [1.48.6](https://github.com/martynvdijke/gitlens/compare/v1.48.5...v1.48.6) (2026-12-11)
 
 
