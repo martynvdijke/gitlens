@@ -1,3 +1,10 @@
+## [1.49.1](https://github.com/martynvdijke/gitlens/compare/v1.49.0...v1.49.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **trmnl:** restore review-passing release rows and X sizing ([d410900](https://github.com/martynvdijke/gitlens/commit/d41090041eeeb5c0adc4cf37d93df3d13a86bf46))
+
 # [1.49.0](https://github.com/martynvdijke/gitlens/compare/v1.48.7...v1.49.0) (2026-12-12)
 
 
