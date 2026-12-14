@@ -1,3 +1,11 @@
+## [1.49.4](https://github.com/martynvdijke/gitlens/compare/v1.49.3...v1.49.4) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([e5da30a](https://github.com/martynvdijke/gitlens/commit/e5da30a810a4079822e551774f40e4d68fd2e5bb))
+* **notifications:** finish Android FCM delivery and test send ([d8d45ee](https://github.com/martynvdijke/gitlens/commit/d8d45eed8379d6d59bfb3fa40e15c2b3f2a1e9f2))
+
 ## [1.49.3](https://github.com/martynvdijke/gitlens/compare/v1.49.2...v1.49.3) (2026-12-14)
 
 
