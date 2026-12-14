@@ -1,3 +1,10 @@
+## [1.49.3](https://github.com/martynvdijke/gitlens/compare/v1.49.2...v1.49.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **trmnl:** half_vertical release rows, quadrant X sizing and bio ([d5ecf8c](https://github.com/martynvdijke/gitlens/commit/d5ecf8cfff74d4c554959d556b6bb5b3af6ef413))
+
 ## [1.49.2](https://github.com/martynvdijke/gitlens/compare/v1.49.1...v1.49.2) (2026-12-14)
 
 ## [1.49.1](https://github.com/martynvdijke/gitlens/compare/v1.49.0...v1.49.1) (2026-12-12)
