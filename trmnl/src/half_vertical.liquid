@@ -1,4 +1,4 @@
-<div class="layout layout--col layout--stretch gap--xsmall">
+<div class="layout layout--col layout--left gap--medium">
   <div class="grid grid--cols-2">
     <div class="col col--start">
       <div class="item">
@@ -26,11 +26,16 @@
 
   <span class="label label--small lg:label--base">Latest releases</span>
   {% if latest_releases.size > 0 %}
-    {% for release in latest_releases limit: 1 %}
-      <div class="item">
-        <span class="value value--xsmall lg:value--base">{{ release.tag }}</span>
-      </div>
-    {% endfor %}
+    <div class="flex flex--col gap--small grow">
+      {% for release in latest_releases limit: 8 %}
+        <div class="item{% if forloop.index > 4 %} hidden lg:flex{% endif %}">
+          <div class="content">
+            <span class="description lg:description--xlarge" data-clamp="1">{{ release.full_name }}</span>
+            <span class="label lg:label--base">{{ release.tag }}</span>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
   {% else %}
     <span class="value value--xsmall lg:value--base">—</span>
   {% endif %}

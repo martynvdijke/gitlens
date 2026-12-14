@@ -1,29 +1,29 @@
 <div class="layout layout--col layout--stretch gap--xsmall">
   <div class="item">
-    <span class="value value--large lg:value--xlarge">{{ workflow_pass_rate | default: 0 }}%</span>
+    <span class="value value--large lg:value--xxlarge">{{ workflow_pass_rate | default: 0 }}%</span>
     <span class="label label--small lg:label--base">workflow pass rate</span>
   </div>
 
   <div class="grid grid--cols-2">
     <div class="col col--start">
       <div class="item">
-        <span class="value value--xxsmall">{{ total_repos | default: 0 }}</span>
+        <span class="value value--xxsmall lg:value--base">{{ total_repos | default: 0 }}</span>
         <span class="label label--small lg:label--base">repos</span>
       </div>
       <div class="item">
-        <span class="value value--xxsmall">{{ total_releases | default: 0 }}</span>
+        <span class="value value--xxsmall lg:value--base">{{ total_releases | default: 0 }}</span>
         <span class="label label--small lg:label--base">releases</span>
       </div>
     </div>
     <div class="col col--start">
       <div class="item">
-        <span class="value value--xxsmall">{{ failing_repos | default: 0 }}</span>
+        <span class="value value--xxsmall lg:value--base">{{ failing_repos | default: 0 }}</span>
         <span class="label label--small lg:label--base">failing</span>
       </div>
       {% if failing_repo_list.size > 0 %}
-        <span class="content">{{ failing_repo_list[0].full_name }}</span>
+        <span class="description lg:description--xlarge" data-clamp="2">{{ failing_repo_list[0].full_name }}</span>
       {% else %}
-        <span class="content">All clear</span>
+        <span class="description lg:description--xlarge" data-clamp="2">All clear</span>
       {% endif %}
     </div>
   </div>
