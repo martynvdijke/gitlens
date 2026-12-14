@@ -31,9 +31,10 @@ type AdminHandler struct {
 	// Telegram channel. Set by main; nil in tests.
 	telegramReload func()
 	telegramTest   func(context.Context) error
-	// fcmTest validates the saved Google FCM service-account credentials.
+	// fcmTest sends a test notification to the user's registered Android
+	// devices, validating the saved Google FCM credentials first.
 	// Set by main; nil in tests.
-	fcmTest func(context.Context) error
+	fcmTest func(context.Context, int64) error
 }
 
 func NewAdminHandler(client *ent.Client, otelManager *otel.Manager) *AdminHandler {
@@ -467,7 +468,7 @@ func (h *AdminHandler) TestTelegram(c *gin.Context) {
 var ErrTelegramNotConfigured = errors.New("telegram not configured")
 
 // SetFCMTest registers the operation used by the admin FCM diagnostic action.
-func (h *AdminHandler) SetFCMTest(fn func(context.Context) error) {
+func (h *AdminHandler) SetFCMTest(fn func(context.Context, int64) error) {
 	h.fcmTest = fn
 }
 

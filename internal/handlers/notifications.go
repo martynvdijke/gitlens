@@ -47,8 +47,14 @@ func (h *NotificationHandler) Config(c *gin.Context) {
 	}
 	if cfg != nil {
 		resp = gin.H{
-			"enabled":        cfg.NotificationsEnabled && cfg.FcmProjectID != "" && cfg.FcmServiceAccountJSON != "",
-			"project_id":     cfg.FcmProjectID,
+			"enabled": cfg.NotificationsEnabled &&
+				cfg.FcmProjectID != "" &&
+				cfg.FcmServiceAccountJSON != "" &&
+				cfg.FcmAPIKey != "" &&
+				cfg.FcmAppID != "" &&
+				cfg.FcmSenderID != "",
+			"project_id": cfg.FcmProjectID,
+
 			"api_key":        cfg.FcmAPIKey,
 			"app_id":         cfg.FcmAppID,
 			"sender_id":      cfg.FcmSenderID,
@@ -379,7 +385,8 @@ func (h *AdminHandler) UpdateNotificationConfig(c *gin.Context) {
 	h.renderNotificationsForm(c)
 }
 
-// TestNotificationFCM validates the saved service-account credentials.
+// TestNotificationFCM sends a test notification to the requesting admin's
+// registered Android devices, validating the saved credentials along the way.
 func (h *AdminHandler) TestNotificationFCM(c *gin.Context) {
 	if h.fcmTest == nil {
 		c.HTML(http.StatusServiceUnavailable, "fcm_test_status", gin.H{
@@ -388,7 +395,8 @@ func (h *AdminHandler) TestNotificationFCM(c *gin.Context) {
 		})
 		return
 	}
-	if err := h.fcmTest(c.Request.Context()); err != nil {
+	userID := c.GetInt64("user_id")
+	if err := h.fcmTest(c.Request.Context(), userID); err != nil {
 		if errors.Is(err, ErrFCMNotConfigured) {
 			c.HTML(http.StatusServiceUnavailable, "fcm_test_status", gin.H{
 				"OK":      false,
@@ -396,22 +404,33 @@ func (h *AdminHandler) TestNotificationFCM(c *gin.Context) {
 			})
 			return
 		}
-		log.Printf("admin: FCM credential test failed")
+		if errors.Is(err, ErrFCMNoDevices) {
+			c.HTML(http.StatusUnprocessableEntity, "fcm_test_status", gin.H{
+				"OK":      false,
+				"Message": "FCM credentials are valid, but no Android device is registered for your account. Sign in to the GitLens app to register this device.",
+			})
+			return
+		}
+		log.Printf("admin: FCM test notification failed")
 		c.HTML(http.StatusBadGateway, "fcm_test_status", gin.H{
 			"OK":      false,
-			"Message": "FCM credentials could not be validated. Check the project ID and service account.",
+			"Message": "Test notification could not be sent. Check the project ID, service account, and registered device.",
 		})
 		return
 	}
 	c.HTML(http.StatusOK, "fcm_test_status", gin.H{
 		"OK":      true,
-		"Message": "FCM credentials are valid.",
+		"Message": "Test notification sent to your registered Android device.",
 	})
 }
 
 // ErrFCMNotConfigured lets the runtime distinguish missing credentials from
 // a configured client that failed.
 var ErrFCMNotConfigured = errors.New("fcm not configured")
+
+// ErrFCMNoDevices is returned when the credentials are valid but the caller
+// has no registered Android devices to send a test notification to.
+var ErrFCMNoDevices = errors.New("no registered android devices")
 
 func (h *AdminHandler) renderNotificationsForm(c *gin.Context) {
 	ctx := c.Request.Context()

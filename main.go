@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -17,6 +18,7 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	"gitlens/ent"
+	"gitlens/ent/devicetoken"
 	"gitlens/ent/migrate"
 	"gitlens/ent/repository"
 	"gitlens/ent/user"
@@ -386,7 +388,7 @@ func main() {
 		}
 		return t.Send(ctx, "[GitLens test]", "This is a GitLens Telegram test notification.", 1)
 	})
-	adminHandler.SetFCMTest(func(ctx context.Context) error {
+	adminHandler.SetFCMTest(func(ctx context.Context, userID int64) error {
 		cfg, err := client.AdminConfig.Get(ctx, 1)
 		if err != nil || cfg.FcmProjectID == "" || cfg.FcmServiceAccountJSON == "" {
 			return handlers.ErrFCMNotConfigured
@@ -399,7 +401,46 @@ func main() {
 		if fc == nil {
 			return handlers.ErrFCMNotConfigured
 		}
-		return fc.Validate(ctx)
+		if err := fc.Validate(ctx); err != nil {
+			return err
+		}
+
+		tokens, err := client.DeviceToken.Query().
+			Where(
+				devicetoken.HasUserWith(user.IDEQ(int(userID))),
+				devicetoken.PlatformEQ(devicetoken.PlatformAndroid),
+			).
+			All(ctx)
+		if err != nil {
+			return err
+		}
+		if len(tokens) == 0 {
+			return handlers.ErrFCMNoDevices
+		}
+
+		sent := 0
+		var lastErr error
+		for _, dt := range tokens {
+			sendErr := fc.Send(ctx, dt.Token, "GitLens test notification", "Push notifications are working.", map[string]string{"type": "test"})
+			if sendErr != nil {
+				if errors.Is(sendErr, fcm.ErrInvalidToken) {
+					if delErr := client.DeviceToken.DeleteOneID(dt.ID).Exec(ctx); delErr != nil {
+						log.Printf("admin: error deleting stale device token for user %d: %v", userID, delErr)
+					}
+					continue
+				}
+				lastErr = sendErr
+				continue
+			}
+			sent++
+		}
+		if sent == 0 {
+			if lastErr != nil {
+				return lastErr
+			}
+			return handlers.ErrFCMNoDevices
+		}
+		return nil
 	})
 	reloadChannels()
 

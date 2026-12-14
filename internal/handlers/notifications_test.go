@@ -117,6 +117,65 @@ func TestPublicConfigHidesSecrets(t *testing.T) {
 	}
 }
 
+func TestPublicConfigEnabledRequiresClientFields(t *testing.T) {
+	client, _, h := newNotificationTest(t)
+	ctx := context.Background()
+	_, err := client.AdminConfig.Create().
+		SetID(1).
+		SetNotificationsEnabled(true).
+		SetFcmProjectID("my-project").
+		SetFcmServiceAccountJSON("enc:v1:secret").
+		SetFcmAPIKey("api-key").
+		SetFcmAppID("app-id").
+		SetFcmSenderID("sender-id").
+		Save(ctx)
+	if err != nil {
+		t.Fatalf("create config: %v", err)
+	}
+
+	engine := notificationEngine(h, 0)
+	configEnabled := func() bool {
+		w := notificationJSON(engine, http.MethodGet, "/api/v1/notifications/config", "")
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d", w.Code)
+		}
+		var resp map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		enabled, _ := resp["enabled"].(bool)
+		return enabled
+	}
+
+	if !configEnabled() {
+		t.Fatal("enabled should be true with every field set")
+	}
+	for _, tc := range []struct {
+		name  string
+		clear func() error
+	}{
+		{"api_key", func() error {
+			_, err := client.AdminConfig.UpdateOneID(1).SetFcmAPIKey("").Save(ctx)
+			return err
+		}},
+		{"app_id", func() error {
+			_, err := client.AdminConfig.UpdateOneID(1).SetFcmAppID("").Save(ctx)
+			return err
+		}},
+		{"sender_id", func() error {
+			_, err := client.AdminConfig.UpdateOneID(1).SetFcmSenderID("").Save(ctx)
+			return err
+		}},
+	} {
+		if err := tc.clear(); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if configEnabled() {
+			t.Errorf("enabled should be false when %s is empty", tc.name)
+		}
+	}
+}
+
 func TestPrefsJSONAndForm(t *testing.T) {
 	client, u, h := newNotificationTest(t)
 	engine := notificationEngine(h, int64(u.ID))
@@ -344,13 +403,37 @@ func TestTestNotificationFCM(t *testing.T) {
 		t.Fatalf("status = %d, want 503", w.Code)
 	}
 
-	h.SetFCMTest(func(context.Context) error { return ErrFCMNotConfigured })
+	h.SetFCMTest(func(context.Context, int64) error { return ErrFCMNotConfigured })
 	w = notificationForm(engine, http.MethodPost, "/admin/notifications/test", nil)
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("not-configured status = %d, want 503", w.Code)
 	}
 
-	h.SetFCMTest(func(context.Context) error { return nil })
+	// The requesting user id from the gin context is passed to the sender.
+	engine = gin.New()
+	engine.SetHTMLTemplate(notificationTestTmpl)
+	engine.Use(func(c *gin.Context) { c.Set("user_id", int64(42)); c.Next() })
+	engine.POST("/admin/notifications/test", h.TestNotificationFCM)
+	var gotUserID int64
+	h.SetFCMTest(func(_ context.Context, userID int64) error {
+		gotUserID = userID
+		return ErrFCMNoDevices
+	})
+	w = notificationForm(engine, http.MethodPost, "/admin/notifications/test", nil)
+	if gotUserID != 42 {
+		t.Fatalf("user id = %d, want 42", gotUserID)
+	}
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "no Android device") {
+		t.Fatalf("no-devices status = %d body=%s", w.Code, w.Body.String())
+	}
+
+	h.SetFCMTest(func(context.Context, int64) error { return fmt.Errorf("send failed") })
+	w = notificationForm(engine, http.MethodPost, "/admin/notifications/test", nil)
+	if w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "could not be sent") {
+		t.Fatalf("send-failure status = %d body=%s", w.Code, w.Body.String())
+	}
+
+	h.SetFCMTest(func(context.Context, int64) error { return nil })
 	w = notificationForm(engine, http.MethodPost, "/admin/notifications/test", nil)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ok:") {
 		t.Fatalf("success status = %d body=%s", w.Code, w.Body.String())

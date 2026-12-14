@@ -292,8 +292,13 @@ func isInvalidTokenResponse(status int, body []byte) bool {
 		return true
 	}
 	if status == http.StatusBadRequest {
-		s := string(body)
-		return strings.Contains(s, "INVALID_ARGUMENT") || strings.Contains(s, "UNREGISTERED")
+		s := strings.ToLower(string(body))
+		if strings.Contains(s, "unregistered") {
+			return true
+		}
+		// INVALID_ARGUMENT is also returned for malformed payloads and other
+		// message errors. Only treat it as a bad token when FCM says so.
+		return strings.Contains(s, "invalid_argument") && strings.Contains(s, "registration token")
 	}
 	return false
 }

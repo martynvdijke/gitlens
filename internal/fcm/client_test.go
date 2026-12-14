@@ -182,7 +182,9 @@ func TestSendInvalidTokenClassification(t *testing.T) {
 		want   bool
 	}{
 		{"not found", http.StatusNotFound, `{"error":{"status":"NOT_FOUND"}}`, true},
-		{"bad request invalid argument", http.StatusBadRequest, `{"error":{"status":"INVALID_ARGUMENT"}}`, true},
+		{"bad request invalid registration token", http.StatusBadRequest, `{"error":{"status":"INVALID_ARGUMENT","message":"The registration token is not a valid FCM registration token"}}`, true},
+		{"bad request invalid argument payload", http.StatusBadRequest, `{"error":{"status":"INVALID_ARGUMENT","message":"Invalid JSON payload"}}`, false},
+		{"bad request invalid argument without message", http.StatusBadRequest, `{"error":{"status":"INVALID_ARGUMENT"}}`, false},
 		{"bad request unregistered", http.StatusBadRequest, `{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}`, true},
 		{"server error", http.StatusInternalServerError, `{"error":{"status":"INTERNAL"}}`, false},
 	}
@@ -227,5 +229,14 @@ func TestIsInvalidTokenResponse(t *testing.T) {
 	}
 	if isInvalidTokenResponse(http.StatusOK, nil) {
 		t.Error("200 should not be invalid token")
+	}
+	if isInvalidTokenResponse(http.StatusBadRequest, []byte(`{"error":{"status":"INVALID_ARGUMENT","message":"Invalid JSON payload"}}`)) {
+		t.Error("payload INVALID_ARGUMENT should not be invalid token")
+	}
+	if !isInvalidTokenResponse(http.StatusBadRequest, []byte(`{"error":{"status":"INVALID_ARGUMENT","message":"The registration token is not a valid FCM registration token"}}`)) {
+		t.Error("invalid registration token should be invalid token")
+	}
+	if !isInvalidTokenResponse(http.StatusBadRequest, []byte(`{"error":{"details":[{"errorCode":"UNREGISTERED"}]}}`)) {
+		t.Error("UNREGISTERED should be invalid token")
 	}
 }
