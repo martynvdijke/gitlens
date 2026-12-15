@@ -1,3 +1,10 @@
+# [1.50.0](https://github.com/martynvdijke/gitlens/compare/v1.49.4...v1.50.0) (2026-12-15)
+
+
+### Features
+
+* **ui:** add feed navigation, settings link and htmx error toasts ([448960b](https://github.com/martynvdijke/gitlens/commit/448960bb62c7d3105fc562e5743c8e931fd88c1c))
+
 ## [1.49.4](https://github.com/martynvdijke/gitlens/compare/v1.49.3...v1.49.4) (2026-12-14)
 
 
