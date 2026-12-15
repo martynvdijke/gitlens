@@ -130,7 +130,7 @@
                     </div>
                 </div>
                 <div class="d-flex align-items-center gap-2">
-                    <button type="button" class="btn btn-sm btn-outline-info" onclick="window.enableBrowserNotifications && window.enableBrowserNotifications()">Enable browser notifications</button>
+                    <button type="button" class="btn btn-sm btn-outline-info" onclick="window.enableBrowserNotificationsFromSettings && window.enableBrowserNotificationsFromSettings()">Enable browser notifications</button>
                     <span id="notification-settings-status" class="small" role="status"></span>
                 </div>
             </form>
@@ -236,7 +236,8 @@
             <h5 class="card-title">API Tokens</h5>
             <p class="card-text text-secondary small">Personal bearer tokens for machine API access. The secret is shown once at creation — store it somewhere safe.</p>
             <form hx-post="/api/tokens" hx-target="#token-secret-result" hx-swap="innerHTML" class="d-flex align-items-center gap-2 mb-2">
-                <input type="text" name="name" class="form-control form-control-sm bg-dark text-light border-secondary" placeholder="Token name (e.g. ci-bot)" maxlength="100" required>
+                <label for="api-token-name" class="visually-hidden">Token name</label>
+                <input id="api-token-name" type="text" name="name" class="form-control form-control-sm bg-dark text-light border-secondary" placeholder="Token name (e.g. ci-bot)" aria-label="Token name" maxlength="100" required>
                 <button type="submit" class="btn btn-sm btn-success">Create token</button>
             </form>
             <div id="token-secret-result"></div>

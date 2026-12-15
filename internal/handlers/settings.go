@@ -71,6 +71,7 @@ func (h *SettingsHandler) Index(c *gin.Context) {
 		"WebhookURL":     webhookURL,
 		"ForgejoWarning": forgejoWarning,
 		"ApiTokens":      apiTokens,
+		"ActiveTab":      "settings",
 	}
 
 	// Token status for the settings UI. Never expose the raw tokens — only

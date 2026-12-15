@@ -16,6 +16,74 @@ import { connectNotifications, enableBrowserNotifications } from './notification
 (window as any).refreshYearData = refreshYearData;
 (window as any).enableBrowserNotifications = enableBrowserNotifications;
 
+// Request browser notification permission from the settings page and show the
+// result in the inline status slot instead of discarding it.
+async function enableBrowserNotificationsFromSettings(): Promise<void> {
+    const status = document.getElementById('notification-settings-status');
+    const message = await enableBrowserNotifications();
+    if (status) {
+        status.textContent = message;
+        const enabled = /enabled\.?$/i.test(message) && !/not enabled/i.test(message);
+        status.className = 'small ' + (enabled ? 'text-success' : 'text-warning');
+    }
+    // Refresh the live notification connection after a permission change.
+    connectNotifications();
+}
+(window as any).enableBrowserNotificationsFromSettings = enableBrowserNotificationsFromSettings;
+
+// ─── Global HTMX error feedback ─────────────────────────────────────
+// Keep failed requests from replacing forms with raw error text and surface a
+// dismissible, non-destructive toast instead.
+function showActionErrorToast(message: string): void {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const toast = document.createElement('div');
+    toast.className = 'toast alert alert-danger alert-dismissible fade show';
+    toast.setAttribute('role', 'alert');
+    const text = document.createElement('span');
+    text.textContent = message;
+    toast.appendChild(text);
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'btn-close';
+    close.setAttribute('aria-label', 'Close');
+    close.addEventListener('click', () => toast.remove());
+    toast.appendChild(close);
+    container.appendChild(toast);
+    setTimeout(() => {
+        toast.classList.remove('show');
+        toast.classList.add('toast-dismissing');
+        setTimeout(() => toast.remove(), 300);
+    }, 6000);
+}
+
+document.addEventListener('htmx:beforeSwap', (ev: Event) => {
+    const detail = (ev as CustomEvent).detail;
+    const xhr = detail?.xhr as XMLHttpRequest | undefined;
+    if (xhr && xhr.status >= 400) {
+        detail.shouldSwap = false;
+        detail.isError = true;
+    }
+});
+
+document.addEventListener('htmx:responseError', (ev: Event) => {
+    const detail = (ev as CustomEvent).detail;
+    const xhr = detail?.xhr as XMLHttpRequest | undefined;
+    const status = xhr?.status;
+    const statusText = xhr?.statusText;
+    let message = 'Request failed';
+    if (status) message += ` (${status}${statusText ? ' ' + statusText : ''})`;
+    const bodyText = (xhr?.responseText || '').trim();
+    if (bodyText && bodyText.length <= 200 && !/[<>]/.test(bodyText)) {
+        message += `: ${bodyText}`;
+    }
+    showActionErrorToast(message);
+});
+
+document.addEventListener('htmx:sendError', () => {
+    showActionErrorToast('Network error: could not reach the server. Please try again.');
+});
+
 // Initialize theme and tooltips on DOMContentLoaded
 document.addEventListener('DOMContentLoaded', () => {
     initTheme();
