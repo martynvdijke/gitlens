@@ -1,3 +1,10 @@
+## [1.50.1](https://github.com/martynvdijke/gitlens/compare/v1.50.0...v1.50.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **auth:** persist sessions for 90 days and use browser OIDC on Android ([e5b1982](https://github.com/martynvdijke/gitlens/commit/e5b19822c4b9542999f58ba90d0435c6fb156994))
+
 # [1.50.0](https://github.com/martynvdijke/gitlens/compare/v1.49.4...v1.50.0) (2026-12-15)
 
 
