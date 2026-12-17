@@ -299,6 +299,11 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  /// Exchanges a one-time system-browser OIDC code for the signed session
+  /// credential. The caller then stores it through [loginWithOidc].
+  Future<String> exchangeOidcCode(String baseUrl, String code) =>
+      ApiClient(baseUrl: baseUrl, storage: _storage).exchangeMobileAuthCode(code);
+
   Future<bool> loginWithOidc(String baseUrl, String session) async {
     state = state.copyWith(loading: true, clearError: true);
     try {

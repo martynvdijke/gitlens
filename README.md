@@ -129,6 +129,13 @@ All configuration is done via environment variables. For local development, plac
 | `DEPLOY_ALLOW_PRERELEASE` | `false` | Set to `true` to allow prerelease GitHub releases to trigger deploys |
 | `GOTIFY_URL` | — | Gotify server base URL (required for deploy notifications) |
 | `GOTIFY_TOKEN` | — | Gotify application token (required for deploy notifications) |
+| `SESSION_TTL` | `2160h` | Sliding session lifetime as a Go duration (default 90 days). Applies to OIDC and legacy browser sessions. |
+| `OIDC_ENABLED` | `true` if configured | Enable Authelia/OIDC SSO |
+| `OIDC_ISSUER_URL` | — | OIDC issuer URL |
+| `OIDC_CLIENT_ID` | — | OIDC client ID |
+| `OIDC_CLIENT_SECRET` | — | OIDC client secret (or `OIDC_CLIENT_SECRET_FILE`) |
+| `OIDC_REDIRECT_URL` | — | OIDC callback URL (`<server>/api/auth/oidc/callback`) |
+| `SESSION_SECRET` | — | HMAC key for signed OIDC session cookies |
 
 ## Release → Docker Deploy
 
@@ -254,6 +261,9 @@ task test:e2e
 | `/auth/github/callback` | GET | GitHub OAuth callback |
 | `/auth/forgejo` | GET | Forgejo OAuth login (optional `?instance=`) |
 | `/auth/forgejo/callback` | GET | Forgejo OAuth callback |
+| `/api/auth/oidc/login` | GET | OIDC SSO login (optional `?mobile=1` for Android one-time-code handoff) |
+| `/api/auth/oidc/callback` | GET | OIDC SSO callback |
+| `/api/auth/mobile/exchange` | POST | Exchange one-time mobile OIDC code for a signed session |
 | `/auth/logout` | POST | Logout |
 | `/dashboard` | GET | Dashboard partial |
 | `/repos` | GET | Repository list (HTMX partial) |

@@ -10,12 +10,11 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"gitlens/internal/auth"
 )
 
-const (
-	sessionCookieName = "gitlens_session"
-	sessionMaxAge     = 7 * 24 * time.Hour
-)
+const sessionCookieName = "gitlens_session"
 
 type SessionStore struct {
 	db *sql.DB
@@ -49,7 +48,7 @@ func (s *SessionStore) generateID() string {
 
 func (s *SessionStore) Set(userID int64) string {
 	id := s.generateID()
-	expiresAt := time.Now().UTC().Add(sessionMaxAge)
+	expiresAt := time.Now().UTC().Add(auth.SessionTTL())
 	_, err := s.db.Exec(
 		"INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)",
 		id, userID, expiresAt.Format("2006-01-02 15:04:05"),
@@ -61,21 +60,43 @@ func (s *SessionStore) Set(userID int64) string {
 	return id
 }
 
+// Get resolves a session ID to its user and slides the expiry forward when
+// less than half of the configured lifetime remains.
 func (s *SessionStore) Get(sessionID string) (int64, bool) {
-	var userID int64
+	userID, ok, _ := s.GetWithRefresh(sessionID)
+	return userID, ok
+}
+
+// GetWithRefresh is Get with a report of whether the expiry was extended.
+// Callers with access to the gin context can re-issue the session cookie when
+// refreshed is true so the browser's Max-Age slides along with the row.
+func (s *SessionStore) GetWithRefresh(sessionID string) (userID int64, ok bool, refreshed bool) {
 	var expiresAt time.Time
 	err := s.db.QueryRow(
 		"SELECT user_id, expires_at FROM sessions WHERE id = ?",
 		sessionID,
 	).Scan(&userID, &expiresAt)
 	if err != nil {
-		return 0, false
+		return 0, false, false
 	}
-	if time.Now().After(expiresAt) {
+	now := time.Now().UTC()
+	if now.After(expiresAt) {
 		s.Delete(sessionID)
-		return 0, false
+		return 0, false, false
 	}
-	return userID, true
+	ttl := auth.SessionTTL()
+	if expiresAt.Sub(now) < ttl/2 {
+		newExpiry := now.Add(ttl)
+		if _, err := s.db.Exec(
+			"UPDATE sessions SET expires_at = ? WHERE id = ?",
+			newExpiry.Format("2006-01-02 15:04:05"), sessionID,
+		); err != nil {
+			log.Printf("Failed to extend session: %v", err)
+			return userID, true, false
+		}
+		return userID, true, true
+	}
+	return userID, true, false
 }
 
 func (s *SessionStore) Delete(sessionID string) {
@@ -90,12 +111,15 @@ func AuthRequired(store *SessionStore) gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		userID, ok := store.Get(cookie)
+		userID, ok, refreshed := store.GetWithRefresh(cookie)
 		if !ok {
 			c.SetCookie(sessionCookieName, "", -1, "/", "", false, true)
 			c.Redirect(http.StatusFound, "/")
 			c.Abort()
 			return
+		}
+		if refreshed {
+			SetSessionCookie(c, cookie)
 		}
 		c.Set("session_id", cookie)
 		c.Set("user_id", userID)
@@ -109,7 +133,7 @@ func SetSessionCookie(c *gin.Context, sessionID string) {
 	if c.Request != nil {
 		secure = c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https"
 	}
-	c.SetCookie(sessionCookieName, sessionID, int(sessionMaxAge.Seconds()), "/", "", secure, true)
+	c.SetCookie(sessionCookieName, sessionID, int(auth.SessionTTL().Seconds()), "/", "", secure, true)
 }
 
 func ClearSessionCookie(c *gin.Context) {

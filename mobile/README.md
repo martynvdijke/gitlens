@@ -9,9 +9,10 @@ GitLens instance, and only the address you enter is ever contacted.
 
 Two options are offered on the onboarding screen:
 
-- **OIDC / SSO** — when the server reports OIDC as enabled, the app opens the server's OIDC login in an
-  in-app WebView. The resulting HttpOnly `gitlens_session_oidc` cookie is read through a native Android
-  cookie bridge, stored with `flutter_secure_storage`, and sent only to your server.
+- **OIDC / SSO** — when the server reports OIDC as enabled, the app opens the server's OIDC login in
+  the system browser (Custom Tab). The callback returns a one-time code to the app, which exchanges it
+  for the signed `gitlens_session_oidc` session credential, stores it with `flutter_secure_storage`,
+  and sends it only to your server.
 - **API token** — paste a personal token created under **Settings → API tokens** in GitLens. Tokens are
   sent as `Authorization: Bearer <token>`.
 

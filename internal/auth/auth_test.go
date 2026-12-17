@@ -135,7 +135,7 @@ func TestCallbackRejectsBadState(t *testing.T) {
 	t.Setenv("OIDC_REDIRECT_URL", "https://gitlens.vandijke.xyz/api/auth/oidc/callback")
 	ResetProvider()
 	r := gin.New()
-	r.GET("/api/auth/oidc/callback", CallbackHandler(nil))
+	r.GET("/api/auth/oidc/callback", CallbackHandler(nil, nil))
 
 	req := httptest.NewRequest("GET", "/api/auth/oidc/callback?code=abc&state=bad", nil)
 	req.AddCookie(&http.Cookie{Name: "oidc_state", Value: "goodstate"})

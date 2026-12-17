@@ -6,7 +6,10 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"log"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -78,18 +81,51 @@ func oidcSecure(c *gin.Context) bool {
 	return c.Request != nil && (c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https")
 }
 
-func setOIDCCookie(c *gin.Context, name, value string) {
+const (
+	oidcMobileCookieName   = "oidc_mobile"
+	oidcMobileCookieMaxAge = 600
+)
+
+func setOIDCCookieWithMaxAge(c *gin.Context, name, value string, maxAge int) {
 	secure := oidcSecure(c)
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(name, value, 300, "/", "", secure, true)
+	c.SetCookie(name, value, maxAge, "/", "", secure, true)
+}
+
+func setOIDCCookie(c *gin.Context, name, value string) {
+	setOIDCCookieWithMaxAge(c, name, value, 300)
 }
 
 func clearOIDCCookies(c *gin.Context) {
 	secure := oidcSecure(c)
-	for _, n := range []string{"oidc_state", "oidc_nonce", "oidc_verifier"} {
+	for _, n := range []string{"oidc_state", "oidc_nonce", "oidc_verifier", oidcMobileCookieName} {
 		c.SetSameSite(http.SameSiteLaxMode)
 		c.SetCookie(n, "", -1, "/", "", secure, true)
 	}
+}
+
+// isMobileOIDC reports whether this login flow was started by the mobile app.
+// The HttpOnly flag cookie is set by LoginHandler (?mobile=1) and consumed by
+// the callback to redirect the handoff code back to the app.
+func isMobileOIDC(c *gin.Context) bool {
+	v, err := c.Cookie(oidcMobileCookieName)
+	return err == nil && v == "1"
+}
+
+func redirectMobileAuthError(c *gin.Context, code string) {
+	c.Header("Cache-Control", "no-store")
+	c.Redirect(http.StatusFound, mobileAuthCallbackURL+"?error="+url.QueryEscape(code))
+	c.Abort()
+}
+
+func failOIDCCallback(c *gin.Context, status int, jsonErr, mobileErr string) {
+	mobile := isMobileOIDC(c)
+	clearOIDCCookies(c)
+	if mobile {
+		redirectMobileAuthError(c, mobileErr)
+		return
+	}
+	c.JSON(status, gin.H{"error": jsonErr})
 }
 
 func clearLegacySessionCookie(c *gin.Context) {
@@ -139,78 +175,78 @@ func LoginHandler(entClient *ent.Client) gin.HandlerFunc {
 		setOIDCCookie(c, "oidc_state", state)
 		setOIDCCookie(c, "oidc_nonce", nonce)
 		setOIDCCookie(c, "oidc_verifier", verifier)
-		url := p.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce))
-		c.Redirect(http.StatusFound, url)
+		if c.Query("mobile") == "1" {
+			setOIDCCookieWithMaxAge(c, oidcMobileCookieName, "1", oidcMobileCookieMaxAge)
+		} else {
+			setOIDCCookieWithMaxAge(c, oidcMobileCookieName, "", -1)
+		}
+		authURL := p.oauth.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce))
+		c.Header("Cache-Control", "no-store")
+		c.Redirect(http.StatusFound, authURL)
 	}
 }
 
-func CallbackHandler(entClient *ent.Client) gin.HandlerFunc {
+func CallbackHandler(entClient *ent.Client, mobileStores ...*MobileAuthStore) gin.HandlerFunc {
+	var mobileStore *MobileAuthStore
+	if len(mobileStores) > 0 {
+		mobileStore = mobileStores[0]
+	}
 	return func(c *gin.Context) {
 		cfg := LoadConfig()
 		if !cfg.Valid() {
-			c.JSON(http.StatusNotFound, gin.H{"error": "oidc disabled"})
+			failOIDCCallback(c, http.StatusNotFound, "oidc disabled", "oidc_disabled")
 			return
 		}
 		stateCookie, err1 := c.Cookie("oidc_state")
 		nonceCookie, err2 := c.Cookie("oidc_nonce")
 		verifier, err3 := c.Cookie("oidc_verifier")
 		if err1 != nil || err2 != nil || err3 != nil || stateCookie == "" || nonceCookie == "" || verifier == "" {
-			clearOIDCCookies(c)
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid state"})
+			failOIDCCallback(c, http.StatusBadRequest, "invalid state", "invalid_state")
 			return
 		}
 		qState := c.Query("state")
 		if qState == "" || subtle.ConstantTimeCompare([]byte(qState), []byte(stateCookie)) != 1 {
-			clearOIDCCookies(c)
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid state"})
+			failOIDCCallback(c, http.StatusBadRequest, "invalid state", "invalid_state")
 			return
 		}
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 		defer cancel()
 		p, err := getProvider(ctx, cfg)
 		if err != nil {
-			clearOIDCCookies(c)
-			c.JSON(http.StatusBadGateway, gin.H{"error": "oidc discovery failed"})
+			failOIDCCallback(c, http.StatusBadGateway, "oidc discovery failed", "oidc_discovery_failed")
 			return
 		}
 		code := c.Query("code")
 		if code == "" {
-			clearOIDCCookies(c)
-			c.JSON(http.StatusBadRequest, gin.H{"error": "missing code"})
+			failOIDCCallback(c, http.StatusBadRequest, "missing code", "missing_code")
 			return
 		}
 		token, err := p.oauth.Exchange(ctx, code, oauth2.VerifierOption(verifier))
 		if err != nil {
-			clearOIDCCookies(c)
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "code exchange failed"})
+			failOIDCCallback(c, http.StatusUnauthorized, "code exchange failed", "code_exchange_failed")
 			return
 		}
 		raw, ok := token.Extra("id_token").(string)
 		if !ok || raw == "" {
-			clearOIDCCookies(c)
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "no id_token"})
+			failOIDCCallback(c, http.StatusUnauthorized, "no id_token", "no_id_token")
 			return
 		}
 		idToken, err := p.verifier.Verify(ctx, raw)
 		if err != nil {
-			clearOIDCCookies(c)
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid id_token"})
+			failOIDCCallback(c, http.StatusUnauthorized, "invalid id_token", "invalid_id_token")
 			return
 		}
 		var claims oidcClaims
 		if err := idToken.Claims(&claims); err != nil {
-			clearOIDCCookies(c)
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid claims"})
+			failOIDCCallback(c, http.StatusUnauthorized, "invalid claims", "invalid_claims")
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(claims.Nonce), []byte(nonceCookie)) != 1 {
-			clearOIDCCookies(c)
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid nonce"})
+			failOIDCCallback(c, http.StatusUnauthorized, "invalid nonce", "invalid_nonce")
 			return
 		}
 		if claims.Email == "" || !claims.EmailVerified {
-			clearOIDCCookies(c)
-			c.JSON(http.StatusForbidden, gin.H{"error": "verified email required"})
+			failOIDCCallback(c, http.StatusForbidden, "verified email required", "verified_email_required")
 			return
 		}
 		claims.Email = strings.ToLower(strings.TrimSpace(claims.Email))
@@ -235,14 +271,74 @@ func CallbackHandler(entClient *ent.Client) gin.HandlerFunc {
 		sub := cfg.IssuerURL + "|" + claims.Sub
 		u, err := linkOrProvision(c.Request.Context(), entClient, sub, claims, groups, groupsPresent)
 		if err != nil {
+			failOIDCCallback(c, http.StatusInternalServerError, "user provisioning failed", "user_provisioning_failed")
+			return
+		}
+		if isMobileOIDC(c) {
 			clearOIDCCookies(c)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "user provisioning failed"})
+			if mobileStore == nil {
+				redirectMobileAuthError(c, "mobile_code_failed")
+				return
+			}
+			code, err := mobileStore.CreateMobileAuthCode(int64(u.ID))
+			if err != nil {
+				log.Printf("Failed to create mobile auth code: %v", err)
+				redirectMobileAuthError(c, "mobile_code_failed")
+				return
+			}
+			c.Header("Cache-Control", "no-store")
+			c.Redirect(http.StatusFound, mobileAuthCallbackURL+"?code="+url.QueryEscape(code))
 			return
 		}
 		clearOIDCCookies(c)
 		SetSessionCookie(c, int64(u.ID))
 		clearLegacySessionCookie(c)
 		c.Redirect(http.StatusFound, "/")
+	}
+}
+
+// MobileExchangeHandler trades a one-time OIDC handoff code for the normal
+// signed gitlens_session_oidc credential. The code is the proof of login, so
+// this endpoint is unauthenticated but strictly single-use and short-lived.
+func MobileExchangeHandler(entClient *ent.Client, mobileStore *MobileAuthStore) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		var req struct {
+			Code string `json:"code" form:"code"`
+		}
+		if err := c.ShouldBind(&req); err != nil || strings.TrimSpace(req.Code) == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_code"})
+			return
+		}
+		userID, err := mobileStore.ConsumeMobileAuthCode(req.Code)
+		if err != nil {
+			if errors.Is(err, ErrInvalidMobileAuthCode) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_code"})
+				return
+			}
+			log.Printf("Failed to consume mobile auth code: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error"})
+			return
+		}
+		if entClient == nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error"})
+			return
+		}
+		if _, err := entClient.User.Get(c.Request.Context(), int(userID)); err != nil {
+			if ent.IsNotFound(err) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "inactive_user"})
+				return
+			}
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error"})
+			return
+		}
+		session, err := IssueSessionCookie(c, userID)
+		if err != nil {
+			log.Printf("Failed to issue mobile OIDC session: %v", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "session_error"})
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"session": session})
 	}
 }
 

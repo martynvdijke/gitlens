@@ -74,9 +74,9 @@ class ApiClient {
            validateStatus: (_) => true,
          ),
        ) {
-    // The OIDC session is a server-rotated cookie: every request may carry a
-    // fresh Set-Cookie whose value must replace the stored copy, otherwise the
-    // next launch would present a stale cookie and be signed out.
+    // The OIDC session cookie is signed by the server and may be refreshed
+    // with a Set-Cookie header (for example when the session slides forward).
+    // Capture any new value so the next launch doesn't present a stale copy.
     _dio.interceptors.add(
       InterceptorsWrapper(
         onResponse: (response, handler) {
@@ -251,6 +251,20 @@ class ApiClient {
       default:
         return 'The request failed. Pull to refresh and try again.';
     }
+  }
+
+  /// Trades the one-time code from the system-browser OIDC flow for the
+  /// signed `gitlens_session_oidc` session credential returned in `session`.
+  Future<String> exchangeMobileAuthCode(String code) async {
+    final data = await _post(
+      '/api/auth/mobile/exchange',
+      body: {'code': code},
+    );
+    final session = data is Map ? data['session'] : null;
+    if (session is! String || session.trim().isEmpty) {
+      throw ApiException('The server did not complete the sign-in.');
+    }
+    return session.trim();
   }
 
   static Future<bool> oidcEnabledAt(String baseUrl) async {

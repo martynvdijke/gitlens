@@ -2,9 +2,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Persists the self-hosted server URL and the credentials used to talk to it.
 ///
-/// The OIDC session is an HttpOnly cookie on the server. Android's WebView
-/// exposes it through a native channel, after which it is stored here so every
-/// API request can present the same cookie.
+/// The OIDC session is a signed `gitlens_session_oidc` credential issued by
+/// the server after the system-browser sign-in finishes. It is stored here so
+/// every API request can present the same cookie.
 class StorageService {
   StorageService([FlutterSecureStorage? storage])
       : _storage = storage ?? const FlutterSecureStorage();

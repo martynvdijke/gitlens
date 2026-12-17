@@ -97,6 +97,7 @@ func main() {
 	}
 
 	sessionStore := middleware.NewSessionStore(db)
+	mobileAuthStore := auth.NewMobileAuthStore(db)
 
 	if cfg := auth.LoadConfig(); cfg.Enabled && cfg.IssuerURL != "" && cfg.SessionSecret == "" {
 		log.Printf("ERROR: OIDC enabled but SESSION_SECRET is empty — OIDC sessions will fail-closed (set SESSION_SECRET)")
@@ -466,8 +467,9 @@ func main() {
 	// OIDC SSO (Authelia) — first auth layer
 	r.GET("/api/auth/oidc/status", auth.StatusHandler)
 	r.GET("/api/auth/oidc/login", auth.LoginHandler(client))
-	r.GET("/api/auth/oidc/callback", auth.CallbackHandler(client))
+	r.GET("/api/auth/oidc/callback", auth.CallbackHandler(client, mobileAuthStore))
 	r.GET("/api/auth/oidc/logout", auth.LogoutHandler)
+	r.POST("/api/auth/mobile/exchange", auth.MobileExchangeHandler(client, mobileAuthStore))
 	r.GET("/auth/login", auth.LoginHandler(client))
 
 	// Public demo entry points: the web button and the Flutter app bootstrap.
@@ -487,7 +489,7 @@ func main() {
 			c.Next()
 			return
 		}
-		if strings.HasPrefix(p, "/api/auth/oidc/") {
+		if strings.HasPrefix(p, "/api/auth/oidc/") || p == "/api/auth/mobile/exchange" {
 			c.Next()
 			return
 		}
@@ -508,7 +510,10 @@ func main() {
 			return
 		}
 		if cookie, err := c.Cookie("gitlens_session"); err == nil {
-			if _, ok := sessionStore.Get(cookie); ok {
+			if _, ok, refreshed := sessionStore.GetWithRefresh(cookie); ok {
+				if refreshed {
+					middleware.SetSessionCookie(c, cookie)
+				}
 				c.Next()
 				return
 			}

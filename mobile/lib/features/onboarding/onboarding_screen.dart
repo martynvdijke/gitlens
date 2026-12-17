@@ -6,10 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/api_client.dart';
 import '../../core/auth.dart';
 import '../../core/config.dart';
+import '../../core/oidc_login.dart';
 import '../../core/server_url.dart';
 import '../../ui/brand.dart';
 import '../../ui/theme.dart';
-import 'oidc_webview_screen.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -161,16 +161,29 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       _submitting = true;
       _formError = null;
     });
-    String? session;
     try {
-      session = await Navigator.of(context).push<String>(
-        MaterialPageRoute(builder: (_) => OidcWebViewScreen(baseUrl: baseUrl)),
-      );
+      final code = await obtainOidcCode(baseUrl);
+      if (!mounted) return;
+      final session = await ref
+          .read(authProvider.notifier)
+          .exchangeOidcCode(baseUrl, code);
+      if (!mounted) return;
+      await ref.read(authProvider.notifier).loginWithOidc(baseUrl, session);
+    } on OidcLoginCancelled {
+      // The user dismissed the system sign-in sheet; leave the form as-is.
+    } on OidcLoginException catch (e) {
+      if (mounted) setState(() => _formError = e.message);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() => _formError = oidcExchangeErrorMessage(e.message));
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _formError = 'Sign-in did not complete. Try again.');
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
-    if (!mounted || session == null || session.isEmpty) return;
-    await ref.read(authProvider.notifier).loginWithOidc(baseUrl, session);
   }
 
   @override
@@ -276,7 +289,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         label: const Text('Sign in with SSO', style: TextStyle(fontWeight: FontWeight.w700)),
                       ),
                       const SizedBox(height: 6),
-                      const Text('Opens your identity provider securely inside the app.',
+                      const Text('Opens your identity provider in the system browser.',
                           textAlign: TextAlign.center, style: TextStyle(fontSize: 11.5, color: gitLensMuted)),
                     ],
                     if (_demoEnabled && _demoToken != null && _demoToken!.isNotEmpty) ...[

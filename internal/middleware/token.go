@@ -125,10 +125,13 @@ func SessionOrToken(store *SessionStore, client *ent.Client) gin.HandlerFunc {
 			abortUnauthorized(c)
 			return
 		}
-		userID, ok := store.Get(cookie)
+		userID, ok, refreshed := store.GetWithRefresh(cookie)
 		if !ok {
 			abortUnauthorized(c)
 			return
+		}
+		if refreshed {
+			SetSessionCookie(c, cookie)
 		}
 		c.Set("user_id", userID)
 		c.Next()
@@ -158,7 +161,10 @@ func AuthOrToken(store *SessionStore, client *ent.Client) gin.HandlerFunc {
 			return
 		}
 		if cookie, err := c.Cookie(sessionCookieName); err == nil {
-			if userID, ok := store.Get(cookie); ok {
+			if userID, ok, refreshed := store.GetWithRefresh(cookie); ok {
+				if refreshed {
+					SetSessionCookie(c, cookie)
+				}
 				c.Set("session_id", cookie)
 				c.Set("user_id", userID)
 				c.Next()

@@ -114,7 +114,7 @@ func TestSessionStore_InitPreservesValidSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expiry := time.Now().UTC().Add(7 * 24 * time.Hour).Format("2006-01-02 15:04:05")
+	expiry := time.Now().UTC().Add(90 * 24 * time.Hour).Format("2006-01-02 15:04:05")
 	_, err = db.Exec("INSERT INTO sessions (id, user_id, expires_at) VALUES (?, ?, ?)", "test_valid", int64(42), expiry)
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +161,7 @@ func TestSessionStore_InitCleansExpiredSessions(t *testing.T) {
 }
 
 func TestSetClearSessionCookie(t *testing.T) {
+	t.Setenv("SESSION_TTL", "")
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -176,9 +177,72 @@ func TestSetClearSessionCookie(t *testing.T) {
 			if cookie.Value != "test_session_id" {
 				t.Fatalf("expected test_session_id, got %s", cookie.Value)
 			}
+			wantMaxAge := int((90 * 24 * time.Hour).Seconds())
+			if cookie.MaxAge != wantMaxAge {
+				t.Fatalf("expected MaxAge %d, got %d", wantMaxAge, cookie.MaxAge)
+			}
 		}
 	}
 	if !found {
 		t.Fatal("session cookie not set")
+	}
+}
+
+func TestSessionStoreUsesConfiguredTTLAndSlides(t *testing.T) {
+	t.Setenv("SESSION_TTL", "48h")
+	store := newTestSessionStore(t)
+	id := store.Set(7)
+	if id == "" {
+		t.Fatal("expected session id")
+	}
+	var expiresAt time.Time
+	if err := store.db.QueryRow("SELECT expires_at FROM sessions WHERE id = ?", id).Scan(&expiresAt); err != nil {
+		t.Fatal(err)
+	}
+	remaining := time.Until(expiresAt)
+	if remaining < 47*time.Hour || remaining > 49*time.Hour {
+		t.Fatalf("initial remaining = %v, want ~48h", remaining)
+	}
+
+	// Move expiry close to now (< TTL/2) so a lookup must slide it.
+	near := time.Now().UTC().Add(time.Hour).Format("2006-01-02 15:04:05")
+	if _, err := store.db.Exec("UPDATE sessions SET expires_at = ? WHERE id = ?", near, id); err != nil {
+		t.Fatal(err)
+	}
+	uid, ok, refreshed := store.GetWithRefresh(id)
+	if !ok || uid != 7 || !refreshed {
+		t.Fatalf("GetWithRefresh = (%d, %v, %v), want (7, true, true)", uid, ok, refreshed)
+	}
+	if err := store.db.QueryRow("SELECT expires_at FROM sessions WHERE id = ?", id).Scan(&expiresAt); err != nil {
+		t.Fatal(err)
+	}
+	remaining = time.Until(expiresAt)
+	if remaining < 47*time.Hour || remaining > 49*time.Hour {
+		t.Fatalf("slid remaining = %v, want ~48h", remaining)
+	}
+	// The freshly extended session should not slide again immediately.
+	if _, ok, refreshed = store.GetWithRefresh(id); !ok || refreshed {
+		t.Fatalf("second GetWithRefresh = ok %v refreshed %v, want true,false", ok, refreshed)
+	}
+}
+
+func TestSessionStoreGetSlidesExpiration(t *testing.T) {
+	t.Setenv("SESSION_TTL", "")
+	store := newTestSessionStore(t)
+	id := store.Set(11)
+	near := time.Now().UTC().Add(24 * time.Hour).Format("2006-01-02 15:04:05")
+	if _, err := store.db.Exec("UPDATE sessions SET expires_at = ? WHERE id = ?", near, id); err != nil {
+		t.Fatal(err)
+	}
+	uid, ok := store.Get(id)
+	if !ok || uid != 11 {
+		t.Fatalf("Get = (%d, %v)", uid, ok)
+	}
+	var expiresAt time.Time
+	if err := store.db.QueryRow("SELECT expires_at FROM sessions WHERE id = ?", id).Scan(&expiresAt); err != nil {
+		t.Fatal(err)
+	}
+	if remaining := time.Until(expiresAt); remaining < 90*24*time.Hour-time.Minute {
+		t.Fatalf("remaining = %v, want ~90d", remaining)
 	}
 }
