@@ -21,10 +21,19 @@ import (
 // webhookStub simulates the GitHub hooks REST API so tests can assert on
 // webhook registration without hitting api.github.com.
 type webhookStub struct {
-	mu        sync.Mutex
-	existing  string // hook config.url returned by GET ("" = empty list)
-	posts     []createHookRequest
-	failPosts int // number of POSTs to reject with 500 before succeeding
+	mu               sync.Mutex
+	existing         string // hook config.url returned by GET ("" = empty list)
+	existingID       int64
+	existingEvents   []string
+	existingInactive bool
+	posts            []createHookRequest
+	patches          []patchCall
+	failPosts        int // number of POSTs to reject with 500 before succeeding
+}
+
+type patchCall struct {
+	ID   int64
+	Body map[string]any
 }
 
 func newWebhookStub(t *testing.T) *webhookStub {
@@ -37,7 +46,12 @@ func newWebhookStub(t *testing.T) *webhookStub {
 		case http.MethodGet:
 			w.Header().Set("Content-Type", "application/json")
 			if stub.existing != "" {
-				fmt.Fprintf(w, `[{"config":{"url":%q}}]`, stub.existing)
+				ev := stub.existingEvents
+				if ev == nil {
+					ev = []string{}
+				}
+				fmt.Fprintf(w, `[{"id":%d,"active":%t,"events":%s,"config":{"url":%q}}]`,
+					stub.existingID, !stub.existingInactive, hookJSON(ev), stub.existing)
 			} else {
 				w.Write([]byte(`[]`))
 			}
@@ -53,6 +67,16 @@ func newWebhookStub(t *testing.T) *webhookStub {
 			stub.posts = append(stub.posts, req)
 			w.WriteHeader(http.StatusCreated)
 			w.Write([]byte(`{"id":1}`))
+		case http.MethodPatch:
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			id := stub.existingID
+			if i := strings.LastIndex(r.URL.Path, "/"); i >= 0 {
+				fmt.Sscanf(r.URL.Path[i+1:], "%d", &id)
+			}
+			stub.patches = append(stub.patches, patchCall{ID: id, Body: body})
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{"id":1}`))
 		default:
 			w.WriteHeader(http.StatusMethodNotAllowed)
 		}
@@ -63,6 +87,11 @@ func newWebhookStub(t *testing.T) *webhookStub {
 	githubAPIBase = srv.URL
 	t.Cleanup(func() { githubAPIBase = old })
 	return stub
+}
+
+func hookJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }
 
 func newTestGitHubAppHandler(t *testing.T) (*GitHubAppHandler, *ent.Client) {
@@ -305,21 +334,19 @@ func TestGitHubApp_HandleInstallation_InvalidPayload(t *testing.T) {
 	}
 }
 
-func TestGitHubApp_SetupAutoWebhooks_NoAppID(t *testing.T) {
+func TestGitHubApp_SetupAutoWebhooks_WorksWithoutAppID(t *testing.T) {
+	stub := newWebhookStub(t)
+	t.Setenv("GITHUB_APP_ID", "")
 	handler, client := newTestGitHubAppHandler(t)
+	u := setupUserWithRepos(t, client, "noappid", 3000)
 
-	u, _ := client.User.Create().
-		SetGithubID(3000).SetLogin("webhooktest").SetAccessToken("token").Save(context.Background())
+	w := callSetupAutoWebhooks(t, handler, int64(u.ID))
 
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	c.Request = httptest.NewRequest("POST", "/repos/setup-webhooks", nil)
-	c.Set("user_id", int64(u.ID))
-	handler.SetupAutoWebhooks(c)
-
-	if !strings.Contains(w.Body.String(), "GITHUB_APP_ID not set") {
-		t.Errorf("expected GITHUB_APP_ID error, got: %s", w.Body.String())
+	if !strings.Contains(w.Body.String(), "Webhooks configured: 2, errors: 0") {
+		t.Errorf("unexpected response: %s", w.Body.String())
+	}
+	if len(stub.posts) != 2 {
+		t.Fatalf("expected 2 webhook registrations, got %d", len(stub.posts))
 	}
 }
 
@@ -351,7 +378,6 @@ func callSetupAutoWebhooks(t *testing.T, handler *GitHubAppHandler, userID int64
 
 func TestGitHubApp_SetupAutoWebhooks_CreatesWebhooks(t *testing.T) {
 	stub := newWebhookStub(t)
-	t.Setenv("GITHUB_APP_ID", "123")
 	handler, client := newTestGitHubAppHandler(t)
 	u := setupUserWithRepos(t, client, "manualtest", 4000)
 
@@ -375,12 +401,14 @@ func TestGitHubApp_SetupAutoWebhooks_CreatesWebhooks(t *testing.T) {
 
 func TestGitHubApp_SetupAutoWebhooks_Idempotent(t *testing.T) {
 	stub := newWebhookStub(t)
-	t.Setenv("GITHUB_APP_ID", "123")
 	handler, client := newTestGitHubAppHandler(t)
 	u := setupUserWithRepos(t, client, "idemtest", 4001)
 
-	// Existing hook already points at this instance's webhook URL
+	// Existing hook already points at this instance's webhook URL with the
+	// required events and is active.
 	stub.existing = "http://example.com/webhook/github"
+	stub.existingID = 77
+	stub.existingEvents = []string{"push", "workflow_run"}
 
 	w := callSetupAutoWebhooks(t, handler, int64(u.ID))
 
@@ -390,11 +418,13 @@ func TestGitHubApp_SetupAutoWebhooks_Idempotent(t *testing.T) {
 	if len(stub.posts) != 0 {
 		t.Fatalf("expected no duplicate webhooks, got %d POSTs", len(stub.posts))
 	}
+	if len(stub.patches) != 0 {
+		t.Fatalf("expected no webhook updates, got %d PATCHes", len(stub.patches))
+	}
 }
 
 func TestGitHubApp_SetupAutoWebhooks_DeployEnabled(t *testing.T) {
 	stub := newWebhookStub(t)
-	t.Setenv("GITHUB_APP_ID", "123")
 	handler, client := newTestGitHubAppHandler(t)
 	handler.SetDeployEnabled(true)
 	u := setupUserWithRepos(t, client, "deploytest", 4002)
@@ -408,8 +438,95 @@ func TestGitHubApp_SetupAutoWebhooks_DeployEnabled(t *testing.T) {
 		t.Fatalf("expected 2 webhook registrations, got %d", len(stub.posts))
 	}
 	for _, p := range stub.posts {
-		if len(p.Events) != 3 || p.Events[0] != "push" || p.Events[1] != "workflow_run" || p.Events[2] != "release" {
-			t.Errorf("expected events [push workflow_run release], got %v", p.Events)
+		if len(p.Events) != 4 || p.Events[0] != "push" || p.Events[1] != "workflow_run" || p.Events[2] != "release" || p.Events[3] != "registry_package" {
+			t.Errorf("expected events [push workflow_run release registry_package], got %v", p.Events)
+		}
+	}
+}
+
+func TestGitHubApp_SetupAutoWebhooks_RepairsExistingHookEvents(t *testing.T) {
+	stub := newWebhookStub(t)
+	handler, client := newTestGitHubAppHandler(t)
+	handler.SetDeployEnabled(true)
+	u := setupUserWithRepos(t, client, "repairtest", 4003)
+
+	// Older auto-registered hook: right URL, but missing registry_package and
+	// workflow_run.
+	stub.existing = "http://example.com/webhook/github"
+	stub.existingID = 99
+	stub.existingEvents = []string{"push", "release"}
+
+	w := callSetupAutoWebhooks(t, handler, int64(u.ID))
+
+	if !strings.Contains(w.Body.String(), "Webhooks configured: 2, errors: 0") {
+		t.Errorf("unexpected response: %s", w.Body.String())
+	}
+	if len(stub.posts) != 0 {
+		t.Fatalf("expected no new hooks, got %d POSTs", len(stub.posts))
+	}
+	if len(stub.patches) != 2 {
+		t.Fatalf("expected 2 webhook PATCHes (one per repo), got %d", len(stub.patches))
+	}
+	for _, p := range stub.patches {
+		ev, _ := p.Body["events"].([]any)
+		got := make([]string, 0, len(ev))
+		for _, e := range ev {
+			got = append(got, fmt.Sprint(e))
+		}
+		want := []string{"push", "workflow_run", "release", "registry_package"}
+		if !equalStringSlices(got, want) {
+			t.Errorf("expected patched events %v, got %v", want, got)
+		}
+		if p.ID != 99 {
+			t.Errorf("expected PATCH on hook 99, got %d", p.ID)
+		}
+	}
+}
+
+func TestGitHubApp_BuildHookURL_ForwardedHeaders(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("POST", "http://internal:6270/repos/setup-webhooks", nil)
+	c.Request.Host = "internal:6270"
+	c.Request.Header.Set("X-Forwarded-Proto", "https")
+	c.Request.Header.Set("X-Forwarded-Host", "gitlens.vandijke.xyz")
+
+	got := buildHookURL(c)
+	want := "https://gitlens.vandijke.xyz/webhook/github"
+	if got != want {
+		t.Fatalf("buildHookURL = %q, want %q", got, want)
+	}
+}
+
+func TestGitHubApp_SetupAutoWebhooks_UpgradesHTTPHookURL(t *testing.T) {
+	stub := newWebhookStub(t)
+	handler, client := newTestGitHubAppHandler(t)
+	u := setupUserWithRepos(t, client, "upgradetest", 4004)
+
+	stub.existing = "http://gitlens.vandijke.xyz/webhook/github"
+	stub.existingID = 55
+	stub.existingEvents = []string{"push", "workflow_run"}
+
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("POST", "http://gitlens.vandijke.xyz/repos/setup-webhooks", nil)
+	c.Request.Host = "gitlens.vandijke.xyz"
+	c.Request.Header.Set("X-Forwarded-Proto", "https")
+	c.Set("user_id", int64(u.ID))
+	handler.SetupAutoWebhooks(c)
+
+	if !strings.Contains(w.Body.String(), "Webhooks configured: 2, errors: 0") {
+		t.Errorf("unexpected response: %s", w.Body.String())
+	}
+	if len(stub.patches) != 2 {
+		t.Fatalf("expected 2 PATCHes, got %d", len(stub.patches))
+	}
+	for _, p := range stub.patches {
+		cfg, _ := p.Body["config"].(map[string]any)
+		if cfg == nil || cfg["url"] != "https://gitlens.vandijke.xyz/webhook/github" {
+			t.Errorf("expected hook URL upgraded to https, got %v", p.Body["config"])
 		}
 	}
 }

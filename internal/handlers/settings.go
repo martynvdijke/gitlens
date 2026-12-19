@@ -49,11 +49,7 @@ func (h *SettingsHandler) Index(c *gin.Context) {
 		Order(ent.Desc(repository.FieldUpdatedAt)).
 		All(c.Request.Context())
 
-	scheme := "http"
-	if c.Request.TLS != nil {
-		scheme = "https"
-	}
-	webhookURL := scheme + "://" + c.Request.Host + "/webhook/github"
+	webhookURL := buildHookURL(c)
 
 	forgejoWarning := h.computeForgejoWarning(c.Request.Context(), u, repos)
 

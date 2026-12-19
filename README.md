@@ -147,8 +147,14 @@ The full guide — concept, both configuration methods, worked examples, backend
 choice, and troubleshooting — lives in **[docs/deploy-targets.md](docs/deploy-targets.md)**.
 The quick version:
 
-1. **Add the `release` event** to your GitHub webhook (the existing push webhook
-   works — just add the event; the URL stays `/webhook/github`)
+1. **Subscribe to the `release` and `registry_package` events** on your GitHub
+   webhook (the existing push webhook works — just add the events; the URL stays
+   `/webhook/github`). `registry_package` is important because release workflows
+   usually create the GitHub release before building and pushing the container
+   image, so only the package event fires once the new image actually exists.
+   Alternatively, log in as a user with a GitHub token and click **Register
+   Webhooks for All Repos** in Settings — it creates or repairs the webhook
+   (including these events) for every tracked repo.
 2. **Define deploy targets** one of two ways:
    - **Explicit config** via `DEPLOY_TARGETS` (JSON array) or `DEPLOY_TARGETS_FILE`:
      ```env

@@ -44,8 +44,14 @@ target**. It answers three questions:
   - the Docker socket mounted/accessible to the GitLens process
     (e.g. `-v /var/run/docker.sock:/var/run/docker.sock`).
 - The GitHub repository must have a webhook pointing at GitLens that includes the
-  **`release`** event. If you already have a `push` webhook for real-time sync, just
-  add the `release` event to the same webhook — no second endpoint needed.
+  **`release`** and **`registry_package`** events. If you already have a `push`
+  webhook for real-time sync, just add those events to the same webhook — no
+  second endpoint needed. The **Register Webhooks for All Repos** button in
+  Settings creates or updates the webhook for every tracked repo automatically.
+- Release workflows normally publish the GitHub release *before* building and
+  pushing the container image. The `release` webhook may therefore arrive while
+  the previous image is still the latest — the `registry_package` event fires
+  once the new image has landed and triggers the deploy with the new tag.
 - The image tag that maps to a release must actually exist in the registry
   (e.g. publishing GitHub release `v1.2.3` implies `ghcr.io/owner/repo:1.2.3` was
   built and pushed, usually by CI).
@@ -147,12 +153,13 @@ Notes:
    to the **Deploy** tab (or `/deploy`) — it lists every target, the backend in
    use, and whether Gotify notifications are configured.
 
-3. **Add the `release` event to your GitHub webhook.** In the GitHub repo:
-   Settings → Webhooks → Edit your webhook, then under *Which events would you
-   like to trigger this webhook?* select **Let me select individual events** and
-   tick **Releases**. Keep *Pushes* ticked if you want real-time dashboard sync,
-   and tick **Workflow runs** to receive a push notification when a GitHub
-   Actions workflow fails.
+3. **Subscribe to `Releases` and `Packages` (registry_package) on your GitHub
+   webhook**, or click **Register Webhooks for All Repos** in GitLens Settings.
+   In the GitHub repo: Settings → Webhooks → Edit your webhook, then under *Which
+   events would you like to trigger this webhook?* select **Let me select
+   individual events** and tick **Releases** and **Packages**. Keep *Pushes*
+   ticked if you want real-time dashboard sync, and tick **Workflow runs** to
+   receive a push notification when a GitHub Actions workflow fails.
 
    The webhook URL stays the same as for pushes: `https://your-gitlens-host/webhook/github`.
 
@@ -264,7 +271,8 @@ container is swapped — put GitLens behind a reverse proxy for zero downtime.
 | Logs say `Deploy: 0 target(s) configured` | No targets loaded — check `DEPLOY_TARGETS` JSON validity, `DEPLOY_TARGETS_FILE` path, or that a labeled container is running and the socket is mounted. |
 | `Deploy: container label discovery failed` | Docker socket not mounted or Docker CLI missing. Explicit `DEPLOY_TARGETS` still work. |
 | Labeled container not discovered | Put the label at the **service level** (`labels:`), not under `deploy.labels` (swarm-only), and **recreate the container** after editing the compose file (`docker compose up -d`). The Deploy tab's *Labeled Containers* table shows what GitLens sees. |
-| Release published, nothing happens | Webhook missing the `release` event, action isn't `published`, repo isn't in the allowlist, or the release is a prerelease (set `DEPLOY_ALLOW_PRERELEASE=true` to allow). |
+| Release published, nothing happens | Webhook missing the `release` event, `registry_package` event, action isn't `published`, repo isn't in the allowlist, or the release is a prerelease (set `DEPLOY_ALLOW_PRERELEASE=true` to allow). Use **Register Webhooks for All Repos** in Settings to create or repair the hook. |
+| Release deploys the old image | The release webhook fires before CI pushes the image; the `registry_package` event then deploys the new one. Make sure `registry_package` is enabled on the hook (`Packages` in GitHub's event list) — the automatic registration includes it. |
 | `pull failed` | The tag doesn't exist in the registry (check CI pushed `image:tag`) or the registry needs auth (`docker login` / `gh auth login` on the host). |
 | Helper container fails to start | The image resolved by `DEPLOY_HELPER_IMAGE` (or the running container's image) is missing on the host, or the Docker socket isn't mounted. Pull it first or set `DEPLOY_HELPER_IMAGE` explicitly. |
 | Webhook returns 401 | `X-Hub-Signature-256` mismatch — the secret in GitHub and `GITHUB_WEBHOOK_SECRET` differ. |

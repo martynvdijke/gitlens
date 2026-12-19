@@ -10,7 +10,9 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"gitlens/ent"
@@ -205,12 +207,6 @@ func (h *GitHubAppHandler) SetupAutoWebhooks(c *gin.Context) {
 		return
 	}
 
-	appID := os.Getenv("GITHUB_APP_ID")
-	if appID == "" {
-		c.String(http.StatusBadRequest, "GitHub App not configured (GITHUB_APP_ID not set)")
-		return
-	}
-
 	repos, err := h.client.Repository.Query().
 		Where(repository.HasUserWith(user.ID(u.ID))).
 		All(c.Request.Context())
@@ -241,55 +237,129 @@ func (h *GitHubAppHandler) SetupAutoWebhooks(c *gin.Context) {
 // buildHookURL computes the externally reachable /webhook/github URL from the
 // incoming request. Shared by automatic and manual webhook registration.
 func buildHookURL(c *gin.Context) string {
-	scheme := "http"
-	if c.Request.TLS != nil {
-		scheme = "https"
+	return requestScheme(c) + "://" + externalHost(c) + "/webhook/github"
+}
+
+// requestScheme returns the scheme the client used. Behind a TLS-terminating
+// reverse proxy the request itself arrives over HTTP, so X-Forwarded-Proto is
+// consulted before falling back to http.
+func requestScheme(c *gin.Context) string {
+	if c.Request != nil && c.Request.TLS != nil {
+		return "https"
 	}
-	return scheme + "://" + c.Request.Host + "/webhook/github"
+	if proto := firstHeaderValue(c.GetHeader("X-Forwarded-Proto")); proto != "" {
+		return strings.ToLower(proto)
+	}
+	return "http"
+}
+
+// externalHost returns the host the client requested, preferring the first
+// X-Forwarded-Host entry when behind a reverse proxy.
+func externalHost(c *gin.Context) string {
+	if host := firstHeaderValue(c.GetHeader("X-Forwarded-Host")); host != "" {
+		return host
+	}
+	return c.Request.Host
+}
+
+// firstHeaderValue returns the first entry of a comma-separated proxy header.
+func firstHeaderValue(v string) string {
+	if v == "" {
+		return ""
+	}
+	return strings.TrimSpace(strings.Split(v, ",")[0])
 }
 
 // webhookEvents returns the GitHub events this instance subscribes to.
-// workflow_run powers failure notifications; the release event is added when
-// the deploy subsystem is enabled.
+// workflow_run powers failure notifications; release and registry_package are
+// added when the deploy subsystem is enabled. registry_package is essential:
+// release workflows typically publish the GitHub release before building and
+// pushing the Docker image, so only the package event sees the new image tag
+// actually land in the registry.
 func (h *GitHubAppHandler) webhookEvents() []string {
 	events := []string{"push", "workflow_run"}
 	if h.deployEnabled {
-		events = append(events, "release")
+		events = append(events, "release", "registry_package")
 	}
 	return events
 }
 
-type createHookRequest struct {
-	Name   string   `json:"name"`
-	Active bool     `json:"active"`
-	Events []string `json:"events"`
-	Config struct {
-		URL         string `json:"url"`
-		ContentType string `json:"content_type"`
-		Secret      string `json:"secret"`
-		InsecureSSL string `json:"insecure_ssl"`
-	} `json:"config"`
+type hookConfig struct {
+	URL         string `json:"url,omitempty"`
+	ContentType string `json:"content_type,omitempty"`
+	Secret      string `json:"secret,omitempty"`
+	InsecureSSL string `json:"insecure_ssl,omitempty"`
 }
 
-// listHooksResponse mirrors the subset of the GitHub hooks list API response
-// needed to detect an existing webhook for this instance.
-type listHooksResponse []struct {
-	Config struct {
-		URL string `json:"url"`
-	} `json:"config"`
+type createHookRequest struct {
+	Name   string     `json:"name"`
+	Active bool       `json:"active"`
+	Events []string   `json:"events"`
+	Config hookConfig `json:"config"`
 }
+
+type updateHookRequest struct {
+	Active *bool       `json:"active,omitempty"`
+	Events []string    `json:"events,omitempty"`
+	Config *hookConfig `json:"config,omitempty"`
+}
+
+// hookSummary mirrors the subset of the GitHub hooks list API response
+// needed to detect and repair an existing webhook for this instance.
+type hookSummary struct {
+	ID     int64      `json:"id"`
+	Active bool       `json:"active"`
+	Events []string   `json:"events"`
+	Config hookConfig `json:"config"`
+}
+
+type listHooksResponse []hookSummary
 
 // ensureWebhook registers a webhook for a repo unless one pointing at hookURL
-// already exists. Idempotent: re-runs do not create duplicate hooks.
+// already exists. Idempotent: re-runs do not create duplicates, and a hook
+// that is already active, on the canonical URL, and subscribed to every
+// required event is left untouched. An existing hook that is missing events
+// (e.g. registry_package from an older registration) or still uses an http URL
+// behind a TLS proxy is repaired in place with PATCH.
 func (h *GitHubAppHandler) ensureWebhook(token, owner, repo string, events []string, hookURL string) error {
 	existing, err := h.listWebhooks(token, owner, repo)
 	if err != nil {
 		return err
 	}
 	for _, hook := range existing {
-		if hook.Config.URL == hookURL {
-			return nil // already registered
+		if !sameHookTarget(hook.Config.URL, hookURL) {
+			continue
 		}
+		// Never downgrade a working https hook URL to http just because the
+		// proxy did not pass X-Forwarded-Proto.
+		canonicalURL := hookURL
+		if strings.HasPrefix(hook.Config.URL, "https://") && strings.HasPrefix(hookURL, "http://") {
+			canonicalURL = hook.Config.URL
+		}
+		merged := mergeEvents(events, hook.Events)
+		update := updateHookRequest{}
+		needsUpdate := false
+		if canonicalURL != hook.Config.URL {
+			cfg := hookConfig{URL: canonicalURL, ContentType: "json", InsecureSSL: "0"}
+			if secret := os.Getenv("GITHUB_WEBHOOK_SECRET"); secret != "" {
+				cfg.Secret = secret
+			}
+			update.Config = &cfg
+			needsUpdate = true
+		}
+		if !hook.Active {
+			active := true
+			update.Active = &active
+			needsUpdate = true
+		}
+		if !equalStringSlices(merged, hook.Events) {
+			update.Events = merged
+			needsUpdate = true
+		}
+		if !needsUpdate {
+			return nil
+		}
+		return h.updateWebhook(token, owner, repo, hook.ID, update)
 	}
 
 	payload := createHookRequest{
@@ -316,8 +386,7 @@ func (h *GitHubAppHandler) ensureWebhook(token, owner, repo string, events []str
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 
-	httpClient := &http.Client{Timeout: 30 * time.Second}
-	resp, err := httpClient.Do(req)
+	resp, err := githubHTTPClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("sending request: %w", err)
 	}
@@ -331,6 +400,89 @@ func (h *GitHubAppHandler) ensureWebhook(token, owner, repo string, events []str
 	return nil
 }
 
+// updateWebhook patches an existing repository webhook.
+func (h *GitHubAppHandler) updateWebhook(token, owner, repo string, id int64, payload updateHookRequest) error {
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(payload); err != nil {
+		return fmt.Errorf("encoding hook update: %w", err)
+	}
+
+	url := fmt.Sprintf("%s/repos/%s/%s/hooks/%d", githubAPIBase, owner, repo, id)
+	req, err := http.NewRequest("PATCH", url, &buf)
+	if err != nil {
+		return fmt.Errorf("creating request: %w", err)
+	}
+	req.Header.Set("Accept", "application/vnd.github.v3+json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := githubHTTPClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("sending request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("GitHub API error %d: %s", resp.StatusCode, string(body))
+	}
+	return nil
+}
+
+// sameHookTarget reports whether two webhook URLs point at the same host and
+// path, regardless of scheme (http/https behind a reverse proxy).
+func sameHookTarget(a, b string) bool {
+	ua, errA := url.Parse(a)
+	ub, errB := url.Parse(b)
+	if errA != nil || errB != nil || ua.Host == "" || ub.Host == "" {
+		return false
+	}
+	return strings.EqualFold(normalizeURLHost(ua), normalizeURLHost(ub)) &&
+		strings.TrimRight(ua.Path, "/") == strings.TrimRight(ub.Path, "/")
+}
+
+// normalizeURLHost lowercases the URL host and drops the scheme's default port
+// so https://example.com and https://example.com:443 compare equal.
+func normalizeURLHost(u *url.URL) string {
+	host := strings.ToLower(u.Host)
+	if strings.EqualFold(u.Scheme, "https") {
+		host = strings.TrimSuffix(host, ":443")
+	} else if strings.EqualFold(u.Scheme, "http") {
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return host
+}
+
+// mergeEvents returns desired followed by any existing events not in desired,
+// deduplicated, so extra events a user configured are preserved while every
+// event GitLens requires is present.
+func mergeEvents(desired, existing []string) []string {
+	out := make([]string, 0, len(desired)+len(existing))
+	seen := make(map[string]bool, len(desired)+len(existing))
+	for _, list := range [][]string{desired, existing} {
+		for _, e := range list {
+			if e == "" || seen[e] {
+				continue
+			}
+			seen[e] = true
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func equalStringSlices(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 func (h *GitHubAppHandler) listWebhooks(token, owner, repo string) (listHooksResponse, error) {
 	url := fmt.Sprintf("%s/repos/%s/%s/hooks", githubAPIBase, owner, repo)
 	req, err := http.NewRequest("GET", url, nil)
@@ -340,8 +492,7 @@ func (h *GitHubAppHandler) listWebhooks(token, owner, repo string) (listHooksRes
 	req.Header.Set("Accept", "application/vnd.github.v3+json")
 	req.Header.Set("Authorization", "Bearer "+token)
 
-	httpClient := &http.Client{Timeout: 30 * time.Second}
-	resp, err := httpClient.Do(req)
+	resp, err := githubHTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("sending request: %w", err)
 	}
@@ -358,3 +509,7 @@ func (h *GitHubAppHandler) listWebhooks(token, owner, repo string) (listHooksRes
 	}
 	return hooks, nil
 }
+
+// githubHTTPClient is shared by webhook registration requests; a variable so
+// tests can swap it out if needed.
+var githubHTTPClient = &http.Client{Timeout: 30 * time.Second}
