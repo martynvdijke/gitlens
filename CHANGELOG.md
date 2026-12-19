@@ -1,3 +1,10 @@
+# [1.51.0](https://github.com/martynvdijke/gitlens/compare/v1.50.4...v1.51.0) (2026-12-19)
+
+
+### Features
+
+* **webhooks:** auto-register GitHub webhooks on startup, repo import and token save ([a43d521](https://github.com/martynvdijke/gitlens/commit/a43d5210bdeaf08482df663244bb542991ce5608))
+
 ## [1.50.4](https://github.com/martynvdijke/gitlens/compare/v1.50.3...v1.50.4) (2026-12-19)
 
 
