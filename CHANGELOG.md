@@ -1,3 +1,10 @@
+## [1.50.4](https://github.com/martynvdijke/gitlens/compare/v1.50.3...v1.50.4) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deploy:** subscribe auto-registered webhooks to registry_package and repair existing hooks ([261af79](https://github.com/martynvdijke/gitlens/commit/261af793e1f24ddeeff20e9d609c10562818c287))
+
 ## [1.50.3](https://github.com/martynvdijke/gitlens/compare/v1.50.2...v1.50.3) (2026-12-18)
 
 ## [1.50.2](https://github.com/martynvdijke/gitlens/compare/v1.50.1...v1.50.2) (2026-12-17)
