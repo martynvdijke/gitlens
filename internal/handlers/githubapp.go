@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -234,10 +235,129 @@ func (h *GitHubAppHandler) SetupAutoWebhooks(c *gin.Context) {
 	c.String(http.StatusOK, fmt.Sprintf("Webhooks configured: %d, errors: %d", configured, errors))
 }
 
+// RegisterRepoWebhook ensures the webhook for one GitHub repository exists,
+// is active, and subscribes to the events this instance needs. It is used when
+// repositories are added through the UI.
+func (h *GitHubAppHandler) RegisterRepoWebhook(_ context.Context, token, owner, repo, hookURL string) error {
+	token = strings.TrimSpace(token)
+	if token == "" || token == "oidc" || token == "demo" {
+		return nil
+	}
+	if owner == "" || repo == "" || hookURL == "" {
+		return nil
+	}
+	return h.ensureWebhook(token, owner, repo, h.webhookEvents(), hookURL)
+}
+
+// AutoRegisterUserWebhooks ensures webhooks for every GitHub repository tracked
+// by one user. Returns how many repositories succeeded and how many failed.
+func (h *GitHubAppHandler) AutoRegisterUserWebhooks(ctx context.Context, userID int64, hookURL string) (int, int) {
+	hookURL = strings.TrimSpace(hookURL)
+	if hookURL == "" {
+		return 0, 0
+	}
+	u, err := h.client.User.Get(ctx, int(userID))
+	if err != nil {
+		return 0, 0
+	}
+	token := strings.TrimSpace(u.AccessToken)
+	if token == "" || token == "oidc" || token == "demo" {
+		return 0, 0
+	}
+	repos, err := h.client.Repository.Query().
+		Where(repository.HasUserWith(user.ID(u.ID))).
+		All(ctx)
+	if err != nil {
+		log.Printf("Webhooks: loading repositories for %s failed: %v", u.Login, err)
+		return 0, 0
+	}
+	return h.registerRepos(token, repos, hookURL)
+}
+
+// AutoRegisterWebhooks ensures webhooks for every GitHub repository tracked by
+// every user with a usable GitHub token. baseURL is the externally reachable
+// origin (e.g. https://gitlens.example.com); the hook URL becomes
+// baseURL + "/webhook/github".
+func (h *GitHubAppHandler) AutoRegisterWebhooks(ctx context.Context, baseURL string) (int, int) {
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if baseURL == "" {
+		return 0, 0
+	}
+	hookURL := baseURL + "/webhook/github"
+	users, err := h.client.User.Query().All(ctx)
+	if err != nil {
+		log.Printf("Webhooks: loading users failed: %v", err)
+		return 0, 0
+	}
+	checked, failed := 0, 0
+	for _, u := range users {
+		token := strings.TrimSpace(u.AccessToken)
+		if token == "" || token == "oidc" || token == "demo" {
+			continue
+		}
+		repos, err := h.client.Repository.Query().
+			Where(repository.HasUserWith(user.ID(u.ID))).
+			All(ctx)
+		if err != nil {
+			log.Printf("Webhooks: loading repositories for %s failed: %v", u.Login, err)
+			failed++
+			continue
+		}
+		okCount, failCount := h.registerRepos(token, repos, hookURL)
+		checked += okCount
+		failed += failCount
+	}
+	return checked, failed
+}
+
+func (h *GitHubAppHandler) registerRepos(token string, repos []*ent.Repository, hookURL string) (int, int) {
+	checked, failed := 0, 0
+	events := h.webhookEvents()
+	for _, r := range repos {
+		if r.Provider != "" && r.Provider != "github" {
+			continue
+		}
+		if err := h.ensureWebhook(token, r.Owner, r.Name, events, hookURL); err != nil {
+			log.Printf("Webhooks: auto-registration failed for %s: %v", r.FullName, err)
+			failed++
+			continue
+		}
+		checked++
+	}
+	return checked, failed
+}
+
 // buildHookURL computes the externally reachable /webhook/github URL from the
 // incoming request. Shared by automatic and manual webhook registration.
 func buildHookURL(c *gin.Context) string {
 	return requestScheme(c) + "://" + externalHost(c) + "/webhook/github"
+}
+
+// PublicBaseURL returns the externally reachable origin (scheme://host) used for
+// background webhook registration, where no incoming request is available. It
+// prefers APP_URL, then derives the origin from GITHUB_REDIRECT_URL or
+// OIDC_REDIRECT_URL. Returns "" when none is configured or valid.
+func PublicBaseURL() string {
+	for _, raw := range []string{
+		os.Getenv("APP_URL"),
+		os.Getenv("GITHUB_REDIRECT_URL"),
+		os.Getenv("OIDC_REDIRECT_URL"),
+	} {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err != nil || u.Host == "" {
+			continue
+		}
+		scheme := strings.ToLower(u.Scheme)
+		if scheme != "http" && scheme != "https" {
+			continue
+		}
+		return scheme + "://" + u.Host
+	}
+	return ""
 }
 
 // requestScheme returns the scheme the client used. Behind a TLS-terminating

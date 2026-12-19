@@ -332,6 +332,11 @@ func main() {
 	badgeHandler := handlers.NewBadgeHandler(client)
 	trmnlHandler := handlers.NewTRMNLSummaryHandler(client)
 	gitHubAppHandler := handlers.NewGitHubAppHandler(client)
+	// Repos added through the UI and tokens saved in settings register their
+	// GitHub webhook automatically.
+	settingsHandler.SetWebhookRegistrar(gitHubAppHandler.RegisterRepoWebhook)
+	settingsHandler.SetUserWebhookRegistrar(gitHubAppHandler.AutoRegisterUserWebhooks)
+	dashHandler.SetWebhookRegistrar(gitHubAppHandler.RegisterRepoWebhook)
 	webhookHandler := handlers.NewWebhookHandler(client, syncer, os.Getenv("GITHUB_WEBHOOK_SECRET"))
 	// Deploy subsystem: release webhook → Docker pull/restart + Gotify notification.
 	// Safe default: no deploy targets → deployer is nil, release events no-op.
@@ -704,6 +709,33 @@ func main() {
 	defer cancel()
 
 	go syncer.StartPeriodicSync(ctx)
+
+	// Automatically register/repair GitHub webhooks for every tracked repo so
+	// deploy events (and push sync) work without the manual settings button.
+	if baseURL := handlers.PublicBaseURL(); baseURL != "" {
+		hookURL := baseURL + "/webhook/github"
+		go func() {
+			registerAll := func() {
+				checked, failed := gitHubAppHandler.AutoRegisterWebhooks(ctx, baseURL)
+				if checked > 0 || failed > 0 {
+					log.Printf("Webhooks: auto-registration checked %d repo(s) at %s (errors: %d)", checked, hookURL, failed)
+				}
+			}
+			registerAll()
+			ticker := time.NewTicker(6 * time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					registerAll()
+				}
+			}
+		}()
+	} else {
+		log.Printf("Webhooks: auto-registration skipped (set APP_URL, GITHUB_REDIRECT_URL or OIDC_REDIRECT_URL)")
+	}
 
 	go func() {
 		log.Printf("Server starting on :%s", port)

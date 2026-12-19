@@ -30,6 +30,22 @@ type SettingsHandler struct {
 	providers map[string]provider.Provider
 	syncer    *sync.Syncer
 	bgCtx     context.Context
+	// Optional webhook registration callbacks wired from main so repos added
+	// or tokens saved through settings automatically get a GitHub webhook.
+	registerWebhook      func(ctx context.Context, token, owner, repo, hookURL string) error
+	registerUserWebhooks func(ctx context.Context, userID int64, hookURL string) (int, int)
+}
+
+// SetWebhookRegistrar configures per-repo webhook registration for repos added
+// in settings.
+func (h *SettingsHandler) SetWebhookRegistrar(fn func(ctx context.Context, token, owner, repo, hookURL string) error) {
+	h.registerWebhook = fn
+}
+
+// SetUserWebhookRegistrar configures whole-user webhook registration for when a
+// GitHub token is saved.
+func (h *SettingsHandler) SetUserWebhookRegistrar(fn func(ctx context.Context, userID int64, hookURL string) (int, int)) {
+	h.registerUserWebhooks = fn
 }
 
 func NewSettingsHandler(client *ent.Client, store *mw.SessionStore, gh *github.Client, providers map[string]provider.Provider, syncer *sync.Syncer) *SettingsHandler {
@@ -156,6 +172,16 @@ func (h *SettingsHandler) UpdateProviderTokens(c *gin.Context) {
 		log.Printf("Error saving provider tokens: %v", err)
 		c.String(http.StatusInternalServerError, "Failed to save provider tokens")
 		return
+	}
+
+	if githubToken != "" && h.registerUserWebhooks != nil {
+		hookURL := buildHookURL(c)
+		go func() {
+			checked, failed := h.registerUserWebhooks(h.bgCtx, userID, hookURL)
+			if checked > 0 || failed > 0 {
+				log.Printf("Webhooks: auto-registration after token save checked %d repo(s) (errors: %d)", checked, failed)
+			}
+		}()
 	}
 
 	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte("Provider tokens saved"))
@@ -372,12 +398,19 @@ func (h *SettingsHandler) SelectRepos(c *gin.Context) {
 
 	// Sync new repos in background so the HTTP request returns quickly.
 	// WebSocket broadcasts push updated repo cards as each sync completes.
+	hookURL := buildHookURL(c)
+	githubToken := u.AccessToken
 	go func() {
 		for _, id := range newIDs {
 			r, err := h.client.Repository.Get(h.bgCtx, id)
 			if err != nil {
 				log.Printf("Error fetching new repo ID %d: %v", id, err)
 				continue
+			}
+			if h.registerWebhook != nil && githubToken != "" {
+				if err := h.registerWebhook(h.bgCtx, githubToken, r.Owner, r.Name, hookURL); err != nil {
+					log.Printf("Webhook auto-registration failed for %s: %v", r.FullName, err)
+				}
 			}
 			h.syncer.SyncOne(h.bgCtx, r)
 		}

@@ -46,8 +46,11 @@ target**. It answers three questions:
 - The GitHub repository must have a webhook pointing at GitLens that includes the
   **`release`** and **`registry_package`** events. If you already have a `push`
   webhook for real-time sync, just add those events to the same webhook — no
-  second endpoint needed. The **Register Webhooks for All Repos** button in
-  Settings creates or updates the webhook for every tracked repo automatically.
+  second endpoint needed. GitLens registers and repairs these webhooks
+  automatically for tracked repos (on startup, every 6 hours, when repos are
+  added/imported, and when a GitHub token is saved); set `APP_URL` (or rely on
+  `GITHUB_REDIRECT_URL` / `OIDC_REDIRECT_URL`) so it knows the public origin.
+  The **Register Webhooks for All Repos** button in Settings triggers it on demand.
 - Release workflows normally publish the GitHub release *before* building and
   pushing the container image. The `release` webhook may therefore arrive while
   the previous image is still the latest — the `registry_package` event fires
@@ -154,7 +157,9 @@ Notes:
    use, and whether Gotify notifications are configured.
 
 3. **Subscribe to `Releases` and `Packages` (registry_package) on your GitHub
-   webhook**, or click **Register Webhooks for All Repos** in GitLens Settings.
+   webhook** — normally automatic: GitLens registers/repairs webhooks for all
+   tracked repos in the background and when repos are added (you can also use
+   **Register Webhooks for All Repos** in Settings to run it immediately).
    In the GitHub repo: Settings → Webhooks → Edit your webhook, then under *Which
    events would you like to trigger this webhook?* select **Let me select
    individual events** and tick **Releases** and **Packages**. Keep *Pushes*

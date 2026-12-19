@@ -152,7 +152,7 @@
     <div class="card border-secondary mb-4">
         <div class="card-body">
             <h5 class="card-title">GitHub App</h5>
-            <p class="card-text text-secondary small">Auto-register webhooks for all your repos using a GitHub App installation.</p>
+            <p class="card-text text-secondary small">Webhooks for tracked repos are registered and repaired automatically on startup, every 6 hours, and when repos are added. Use this button to run it now.</p>
             <button class="btn btn-sm btn-outline-secondary" hx-post="/repos/setup-webhooks" hx-target="#github-app-status" hx-swap="innerHTML" hx-indicator="#github-app-spinner">
                 Register Webhooks for All Repos
             </button>

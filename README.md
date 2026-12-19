@@ -113,6 +113,7 @@ All configuration is done via environment variables. For local development, plac
 
 | Environment Variable | Default | Description |
 |---|---|---|
+| `APP_URL` | — | Public base URL of this instance (e.g. `https://gitlens.example.com`). Used for GitHub webhook auto-registration and Forgejo OAuth defaults; falls back to the origin of `GITHUB_REDIRECT_URL` / `OIDC_REDIRECT_URL` for webhooks. |
 | `PORT` | `6270` | HTTP listen port |
 | `DB_PATH` | `gitlens.db` | SQLite database path |
 | `GITHUB_CLIENT_ID` | — | GitHub OAuth App client ID **(required)** |
@@ -152,9 +153,12 @@ The quick version:
    `/webhook/github`). `registry_package` is important because release workflows
    usually create the GitHub release before building and pushing the container
    image, so only the package event fires once the new image actually exists.
-   Alternatively, log in as a user with a GitHub token and click **Register
-   Webhooks for All Repos** in Settings — it creates or repairs the webhook
-   (including these events) for every tracked repo.
+   GitLens also registers and repairs this webhook automatically: on startup (and
+   every 6 hours) for every tracked repo of users with a GitHub token, when repos
+   are added/imported in the UI, and when a GitHub token is saved. The public
+   origin comes from `APP_URL` (or the origin of `GITHUB_REDIRECT_URL` /
+   `OIDC_REDIRECT_URL`). The **Register Webhooks for All Repos** button in
+   Settings remains available to trigger it immediately.
 2. **Define deploy targets** one of two ways:
    - **Explicit config** via `DEPLOY_TARGETS` (JSON array) or `DEPLOY_TARGETS_FILE`:
      ```env

@@ -194,6 +194,15 @@ type DashboardHandler struct {
 	// logged-out landing page.
 	demoEnabled bool
 	demoLogin   string
+	// registerWebhook is optionally wired from main to auto-register a GitHub
+	// webhook when repositories are imported through the UI.
+	registerWebhook func(ctx context.Context, token, owner, repo, hookURL string) error
+}
+
+// SetWebhookRegistrar configures per-repo webhook registration for imported
+// repositories.
+func (h *DashboardHandler) SetWebhookRegistrar(fn func(ctx context.Context, token, owner, repo, hookURL string) error) {
+	h.registerWebhook = fn
 }
 
 func NewDashboardHandler(client *ent.Client, store *mw.SessionStore, gh *github.Client, syncer *appsync.Syncer) *DashboardHandler {
@@ -488,6 +497,8 @@ func (h *DashboardHandler) ImportAllRepos(c *gin.Context) {
 
 	// Sync new repos in background so the HTTP request returns quickly.
 	// WebSocket broadcasts push updated repo cards as each sync completes.
+	hookURL := buildHookURL(c)
+	githubToken := u.AccessToken
 	go func() {
 		for _, id := range newIDs {
 			r, err := h.client.Repository.Get(h.bgCtx, id)
@@ -497,6 +508,11 @@ func (h *DashboardHandler) ImportAllRepos(c *gin.Context) {
 				prog.Current++
 				importProgressMu.Unlock()
 				continue
+			}
+			if h.registerWebhook != nil && githubToken != "" {
+				if err := h.registerWebhook(h.bgCtx, githubToken, r.Owner, r.Name, hookURL); err != nil {
+					log.Printf("Webhook auto-registration failed for %s: %v", r.FullName, err)
+				}
 			}
 			h.syncer.SyncOne(h.bgCtx, r)
 			importProgressMu.Lock()
