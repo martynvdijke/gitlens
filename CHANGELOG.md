@@ -1,3 +1,10 @@
+# [1.52.0](https://github.com/martynvdijke/gitlens/compare/v1.51.2...v1.52.0) (2026-12-22)
+
+
+### Features
+
+* **mcp:** add personal MCP server for OpenCode ([dbf0c23](https://github.com/martynvdijke/gitlens/commit/dbf0c231db9cae7a177b8777518550ad9ae16562))
+
 ## [1.51.2](https://github.com/martynvdijke/gitlens/compare/v1.51.1...v1.51.2) (2026-12-22)
 
 ## [1.51.1](https://github.com/martynvdijke/gitlens/compare/v1.51.0...v1.51.1) (2026-12-21)
