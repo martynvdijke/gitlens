@@ -331,6 +331,7 @@ func main() {
 	chartHandler := handlers.NewChartHandler(client)
 	badgeHandler := handlers.NewBadgeHandler(client)
 	trmnlHandler := handlers.NewTRMNLSummaryHandler(client)
+	mcpHandler := handlers.NewMCPHandler(client)
 	gitHubAppHandler := handlers.NewGitHubAppHandler(client)
 	// Repos added through the UI and tokens saved in settings register their
 	// GitHub webhook automatically.
@@ -536,6 +537,10 @@ func main() {
 
 	r.GET("/badge/:owner/:repo", badgeHandler.Badge)
 	r.GET("/api/trmnl/summary", trmnlHandler.Summary)
+	// Personal MCP server (Streamable HTTP, JSON-RPC 2.0) scoped to the
+	// bearer token owner's tracked repositories. Not CSRF-protected because
+	// it is token-only machine-to-machine traffic.
+	r.Any("/api/mcp", middleware.RequireToken(client), mcpHandler.Handle)
 	// Public OTEL bootstrap for mobile clients. Contains no secrets and is
 	// deliberately outside the admin group so the app can configure tracing
 	// before the user signs in.

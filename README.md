@@ -299,6 +299,7 @@ task test:e2e
 | `/prs/batch-close` | POST | Close selected PRs from the unified queue |
 | `/webhook/github` | POST | GitHub webhook — push (sync), release/package (deploy), and workflow failure notifications |
 | `/api/trmnl/summary` | GET | Public TRMNL summary — latest releases + CI failures (JSON) |
+| `/api/mcp` | POST | Personal MCP server (Streamable HTTP, bearer token) — repos, open PR branches and CI failures |
 | `/ws` | GET | WebSocket endpoint |
 | `/ws/notifications` | GET | WebSocket endpoint for real-time browser notifications |
 | `/api/v1/notifications/config` | GET | Public Firebase client config for push notifications (JSON) |
@@ -328,6 +329,48 @@ endpoints above). The secret is shown exactly once at creation — only its
 SHA-256 hash is stored — and can be revoked or rotated at any time. Tokens
 never expire by default; revocation is the control. Browser (HTMX) routes
 keep using session authentication.
+
+## MCP Server
+
+GitLens exposes a personal, read-only [Model Context Protocol](https://modelcontextprotocol.io/)
+server over Streamable HTTP at `POST /api/mcp`. It authenticates with the same
+`Authorization: Bearer glt_<your-token>` personal access token and scopes every
+tool to the repositories tracked by the token's owner.
+
+Available tools:
+
+| Tool | Description |
+|---|---|
+| `get_overview` | Totals, DORA metrics, failing default branches, open/failing PR branches |
+| `list_repositories` | Tracked repositories with status, language, provider and open-PR filters |
+| `get_repository` | Full repository details plus its open and failing PR branches |
+| `list_open_branches` | Open PR head branches with branch, base, CI build status and `failing` flag |
+| `list_failing` | Failing default-branch repositories plus failing open PR branches |
+| `list_events` | Recent workflow failure, release and PR-merge events |
+
+Example OpenCode remote MCP configuration:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "gitlens": {
+        "type": "remote",
+        "url": "https://gitlens.example.com/api/mcp",
+        "headers": {
+          "Authorization": "Bearer {file:/root/.config/opencode/secrets/gitlens_token}"
+        },
+        "oauth": false,
+        "disabled": false,
+        "codemode": false
+      }
+    }
+  }
+}
+```
+
+Create a token in **Settings → API Tokens**, store it in the referenced secret
+file, and keep that file readable only by its owner (`chmod 600`).
 
 ## TRMNL E-Ink Plugin
 
