@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>{{if .Title}}{{.Title}} · {{end}}GitLens</title>
     {{if .MetaDescription}}<meta name="description" content="{{.MetaDescription}}">{{end}}
     <script src="https://unpkg.com/htmx.org@2.0.4"></script>
@@ -17,31 +17,37 @@
     {{with .User}}{{if and .UmamiURL .UmamiSiteID}}<script async defer src="{{.UmamiURL}}/script.js" data-website-id="{{.UmamiSiteID}}"></script>{{end}}{{end}}
 <script>setInterval(function(){var e=document.documentElement;if(e.classList.contains("eink-mode")){var c=document.getElementById("main-content");if(c&&window.htmx){htmx.ajax("GET",location.pathname,{target:"#main-content",swap:"innerHTML"})}}},300000)</script>
 </head>
-<body>
+<body{{if .User}} class="has-bottom-nav"{{end}}>
     <nav class="navbar navbar-expand border-bottom border-secondary">
-        <div class="container-fluid">
-            <a href="/" class="navbar-brand d-flex align-items-center gap-2">
+        <div class="container-fluid navbar-inner">
+            <a href="/" class="navbar-brand d-flex align-items-center gap-2" aria-label="GitLens home">
                 <img src="/static/logo.svg" alt="" width="24" height="24">
-                <span class="fw-semibold fs-5">GitLens</span>
+                <span class="fw-semibold fs-5 navbar-brand-text">GitLens</span>
             </a>
-            <div class="d-flex align-items-center gap-2 ms-auto">
-                <button class="theme-toggle-btn" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme">
+            <div class="d-flex align-items-center gap-2 ms-auto navbar-actions">
+                <button type="button" class="theme-toggle-btn" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme">
                     <svg class="theme-toggle-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
                     <svg class="theme-toggle-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display:none"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
                 </button>
             {{if .User}}
-                <button class="btn btn-sm btn-outline-secondary border-0" hx-get="/settings" hx-target="#main-content" hx-swap="innerHTML" hx-push-url="/settings" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Settings">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
+                <button type="button" class="btn btn-sm btn-outline-secondary border-0 navbar-icon-btn" hx-get="/settings" hx-target="#main-content" hx-swap="innerHTML" hx-push-url="/settings" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Settings" aria-label="Settings">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
                 </button>
-                <img src="{{.User.AvatarURL}}" alt="" class="rounded-circle" width="28" height="28">
-                <span class="text-secondary small">{{.User.Login}}</span>
+                <img src="{{.User.AvatarURL}}" alt="{{.User.Login}}" title="{{.User.Login}}" class="rounded-circle navbar-avatar" width="28" height="28">
+                <span class="text-secondary small navbar-username">{{.User.Login}}</span>
                 {{if .OIDCEnabled}}
-                <a href="/api/auth/oidc/logout" class="btn btn-sm btn-outline-danger">Logout</a>
+                <a href="/api/auth/oidc/logout" class="btn btn-sm btn-outline-danger navbar-logout" aria-label="Log out" title="Log out">
+                    <svg class="navbar-logout-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                    <span class="navbar-logout-label">Logout</span>
+                </a>
                 {{else}}
-                <button class="btn btn-sm btn-outline-danger" hx-post="/auth/logout" hx-target="body">Logout</button>
+                <button type="button" class="btn btn-sm btn-outline-danger navbar-logout" hx-post="/auth/logout" hx-target="body" aria-label="Log out" title="Log out">
+                    <svg class="navbar-logout-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                    <span class="navbar-logout-label">Logout</span>
+                </button>
                 {{end}}
             {{else}}
-                <a href="{{if .OIDCEnabled}}/auth/login{{else}}/auth/github{{end}}" class="btn btn-sm btn-outline-primary">Login</a>
+                <a href="{{if .OIDCEnabled}}/auth/login{{else}}/auth/github{{end}}" class="btn btn-sm btn-outline-primary navbar-login">Login</a>
             {{end}}
             </div>
         </div>

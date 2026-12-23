@@ -494,3 +494,78 @@
 
 /* Wall Mode button only visible in e-ink */
 html.eink-mode .wall-mode-btn { display:inline-flex !important; }
+
+/* ===========================
+   Mobile bottom nav + "More" sheet
+   =========================== */
+.eink-mode .bottom-nav-icon {
+    display: none !important;
+}
+.eink-mode #bottom-nav .bottom-nav-label {
+    display: block !important;
+    font-size: 14px !important;
+}
+.eink-mode #bottom-nav.bottom-nav {
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+.eink-mode .bottom-sheet-backdrop {
+    background: rgba(0, 0, 0, 0.45) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+.eink-mode .bottom-sheet-panel {
+    background: #ffffff !important;
+    border-color: #cccccc !important;
+    box-shadow: none !important;
+}
+.eink-mode .bottom-sheet-handle {
+    background: #cccccc !important;
+}
+.eink-mode .bottom-sheet-title,
+.eink-mode .bottom-sheet-name,
+.eink-mode .bottom-sheet-desc,
+.eink-mode .bottom-sheet-link,
+.eink-mode .bottom-sheet-chevron {
+    color: #000000 !important;
+}
+.eink-mode .bottom-sheet-icon {
+    display: none !important;
+}
+.eink-mode .bottom-sheet-link {
+    border: 1px solid transparent;
+}
+.eink-mode .bottom-sheet-link.active {
+    background: #f0f0f0 !important;
+    border-color: #cccccc !important;
+}
+.eink-mode .bottom-sheet-close {
+    color: #000000 !important;
+    border-color: #cccccc !important;
+    background: #f8f8f8 !important;
+}
+.eink-mode .bottom-sheet-title {
+    font-size: 20px !important;
+}
+.eink-mode .bottom-sheet-name {
+    font-size: 18px !important;
+}
+.eink-mode .bottom-sheet-desc {
+    font-size: 14px !important;
+}
+
+.eink-mode .navbar-brand,
+.eink-mode #bottom-nav .nav-link,
+.eink-mode .bottom-sheet-link {
+    text-decoration: none !important;
+}
+.eink-mode #bottom-nav .nav-link.active,
+.eink-mode #bottom-nav .nav-link.is-section-active {
+    font-weight: 700 !important;
+    text-decoration: underline !important;
+    text-underline-offset: 3px;
+}
+.eink-mode .bottom-sheet-link.active .bottom-sheet-name {
+    font-weight: 700 !important;
+}
