@@ -1,3 +1,10 @@
+# [1.53.0](https://github.com/martynvdijke/gitlens/compare/v1.52.0...v1.53.0) (2026-12-23)
+
+
+### Features
+
+* add GitLens Wrapped year in review for web and mobile ([7b2fee6](https://github.com/martynvdijke/gitlens/commit/7b2fee6dcc7b9a94f73578033d69f9222b63a148))
+
 # [1.52.0](https://github.com/martynvdijke/gitlens/compare/v1.51.2...v1.52.0) (2026-12-22)
 
 
