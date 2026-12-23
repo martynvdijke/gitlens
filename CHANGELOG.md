@@ -1,3 +1,10 @@
+# [1.54.0](https://github.com/martynvdijke/gitlens/compare/v1.53.0...v1.54.0) (2026-12-23)
+
+
+### Features
+
+* improve mobile web navigation ([ee5b10c](https://github.com/martynvdijke/gitlens/commit/ee5b10c546cfa8f2b396d14220da67318ec06bb0))
+
 # [1.53.0](https://github.com/martynvdijke/gitlens/compare/v1.52.0...v1.53.0) (2026-12-23)
 
 
