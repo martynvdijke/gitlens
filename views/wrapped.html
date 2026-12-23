@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#050a08">
+    <title>GitLens Wrapped {{.DefaultYear}}</title>
+    <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+    <link rel="stylesheet" href="/static/style.css">
+    <link rel="stylesheet" href="/static/wrapped.css">
+    <script>!function(){var t=localStorage.getItem("gitlens-theme");t==="light"&&document.documentElement.classList.add("light-theme");{{if and .User .User.EinkMode}}document.documentElement.classList.add("eink-mode"){{end}}var e=new URLSearchParams(window.location.search);e.get("eink")==="1"&&document.documentElement.classList.add("eink-mode")}()</script>
+</head>
+<body class="wrapped-body">
+    <div class="wrapped-app"
+         data-wrapped-app
+         data-year="{{.DefaultYear}}"
+         {{if .User}}data-user="{{.User.Login}}"{{end}}>
+
+        <header class="wrapped-topbar">
+            <a class="wrapped-brand" href="/dashboard" aria-label="GitLens home">
+                <img src="/static/logo.svg" alt="" width="26" height="26">
+                <span class="wrapped-brand-name">GitLens</span>
+                <span class="wrapped-brand-sep" aria-hidden="true">/</span>
+                <span class="wrapped-brand-title">Wrapped</span>
+            </a>
+
+            <div class="wrapped-topbar-actions">
+                <span class="wrapped-year-field">
+                    <label class="wrapped-sr-only" for="wrapped-year">Year</label>
+                    <select id="wrapped-year" class="wrapped-year-select">
+                        {{range .Years}}
+                        <option value="{{.}}" {{if eq . $.DefaultYear}}selected{{end}}>{{.}}</option>
+                        {{end}}
+                    </select>
+                </span>
+                <a class="wrapped-back-link" href="/year-overview" aria-label="Back to Year Overview">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <line x1="19" y1="12" x2="5" y2="12"></line>
+                        <polyline points="12 19 5 12 12 5"></polyline>
+                    </svg>
+                    <span class="wrapped-back-label">Year Overview</span>
+                </a>
+            </div>
+        </header>
+
+        <div class="wrapped-progress" id="wrapped-progress" role="group" aria-label="Wrapped story progress" hidden></div>
+
+        <main class="wrapped-stage" id="wrapped-stage">
+            <div class="wrapped-state" id="wrapped-state" role="status" aria-live="polite">
+                <div class="wrapped-spinner" aria-hidden="true"></div>
+                <p class="wrapped-state-text">Pulling together your year&hellip;</p>
+            </div>
+            <div class="wrapped-deck" id="wrapped-deck" hidden></div>
+        </main>
+
+        <footer class="wrapped-controls" id="wrapped-controls" hidden>
+            <button type="button" class="wrapped-nav-btn" id="wrapped-prev" aria-label="Previous slide">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+            </button>
+            <span class="wrapped-counter" id="wrapped-counter" aria-live="polite">1 / 8</span>
+            <button type="button" class="wrapped-nav-btn" id="wrapped-next" aria-label="Next slide">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+            </button>
+        </footer>
+
+        <div class="wrapped-backfill-pill" id="wrapped-backfill-pill" role="status" aria-live="polite" hidden>
+            <span class="wrapped-backfill-dot" aria-hidden="true"></span>
+            <span id="wrapped-backfill-text">Catching up on your commit history&hellip;</span>
+        </div>
+    </div>
+
+    <noscript>
+        <div class="wrapped-noscript">
+            GitLens Wrapped needs JavaScript to build your year-in-review story.
+            <a href="/year-overview">Back to Year Overview</a>
+        </div>
+    </noscript>
+
+    <script type="module" src="/static/js/wrapped.js"></script>
+</body>
+</html>

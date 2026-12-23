@@ -603,6 +603,7 @@ func main() {
 		authed.GET("/trends", middleware.HTMXOnly(), trendsHandler.TrendsPage)
 		authed.GET("/deploy", middleware.HTMXOnly(), deployHandler.Dashboard)
 		authed.GET("/year-overview", middleware.HTMXOnly(), yearOverviewHandler.YearOverview)
+		authed.GET("/wrapped", yearOverviewHandler.Wrapped)
 		authed.GET("/year-overview/stats", yearOverviewHandler.Stats)
 		authed.GET("/year-overview/backfill-status", yearOverviewHandler.BackfillStatus)
 		authed.POST("/year-overview/refresh", yearOverviewHandler.Refresh)

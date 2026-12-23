@@ -98,6 +98,50 @@ func (h *YearOverviewHandler) YearOverview(c *gin.Context) {
 	})
 }
 
+// Wrapped renders the standalone full-page "GitLens Wrapped" experience.
+// GET /wrapped
+func (h *YearOverviewHandler) Wrapped(c *gin.Context) {
+	userID := c.GetInt64("user_id")
+	u, _ := h.client.User.Get(c.Request.Context(), int(userID))
+
+	currentYear := time.Now().UTC().Year()
+
+	// Selected year: parsed ?year= if valid and in range, else current year.
+	year := currentYear
+	if yearStr := c.Query("year"); yearStr != "" {
+		if parsed, err := strconv.Atoi(yearStr); err == nil && parsed >= 2020 && parsed <= 2100 {
+			year = parsed
+		}
+	}
+
+	// Build year list (last 10 years), same logic as YearOverview.
+	years := make([]int, 0, 11)
+	for y := currentYear; y > currentYear-10 && y >= 2020; y-- {
+		years = append(years, y)
+	}
+
+	// Ensure the selected year is present so the UI can show it.
+	found := false
+	for _, y := range years {
+		if y == year {
+			found = true
+			break
+		}
+	}
+	if !found {
+		years = append(years, year)
+		sort.Sort(sort.Reverse(sort.IntSlice(years)))
+	}
+
+	c.HTML(http.StatusOK, "wrapped.html", gin.H{
+		"Title":       "Wrapped",
+		"User":        u,
+		"Years":       years,
+		"DefaultYear": year,
+		"ActiveTab":   "year",
+	})
+}
+
 // Stats returns year-level commit statistics as JSON.
 // GET /year-overview/stats?year=2025&repo_id=optional
 func (h *YearOverviewHandler) Stats(c *gin.Context) {

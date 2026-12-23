@@ -2,6 +2,15 @@
 <div data-year-overview-init>
     <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-3">
         <h2 class="h4 fw-semibold mb-0">Year Overview</h2>
+        <a id="year-wrapped-link" href="/wrapped?year={{.DefaultYear}}" class="btn btn-sm fw-semibold d-inline-flex align-items-center gap-2 text-decoration-none year-wrapped-cta"
+           style="background:linear-gradient(120deg,#238636,#1f6feb);border:1px solid rgba(255,255,255,0.16);color:#fff;box-shadow:0 4px 14px rgba(35,134,54,0.35);"
+           title="Open your year-in-review story">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3l1.9 4.6L18.5 9.5 13.9 11.4 12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"></path>
+                <path d="M19 15l.9 2.1 2.1.9-2.1.9L19 21l-.9-2.1-2.1-.9 2.1-.9L19 15z"></path>
+            </svg>
+            <span>View your <span id="year-wrapped-year">{{.DefaultYear}}</span> Wrapped</span>
+        </a>
     </div>
 
     <div class="d-flex align-items-center gap-2 mb-3 flex-wrap">

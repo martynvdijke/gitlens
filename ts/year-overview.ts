@@ -280,7 +280,20 @@ function renderTopRepos(topRepos: { repo_id: number; full_name: string; commits:
     container.innerHTML = html;
 }
 
+// Keep the "View your Wrapped" CTA pointed at the selected year.
+function syncWrappedLink(): void {
+    const yearSelect = document.getElementById('year-select') as HTMLSelectElement | null;
+    const year = yearSelect?.value || String(new Date().getFullYear());
+    const link = document.getElementById('year-wrapped-link') as HTMLAnchorElement | null;
+    if (link) {
+        link.setAttribute('href', '/wrapped?year=' + encodeURIComponent(year));
+    }
+    const labelYear = document.getElementById('year-wrapped-year');
+    if (labelYear) labelYear.textContent = year;
+}
+
 export function loadYearOverviewData(): void {
+    syncWrappedLink();
     const url = buildYearUrl();
 
     // Show loading

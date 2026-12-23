@@ -366,8 +366,69 @@ class FeedPayload {
       );
 }
 
+/// One repository in a year's commit leaderboard.
+class YearTopRepo {
+  const YearTopRepo({required this.repoId, required this.fullName, required this.commits});
+
+  final int repoId;
+  final String fullName;
+  final int commits;
+
+  factory YearTopRepo.fromJson(Map<String, dynamic> json) => YearTopRepo(
+        repoId: (json['repo_id'] as num?)?.toInt() ?? 0,
+        fullName: json['full_name'] as String? ?? '',
+        commits: (json['commits'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// The single most active day of a year.
+class YearMostActiveDay {
+  const YearMostActiveDay({required this.date, required this.count});
+
+  final String date;
+  final int count;
+
+  factory YearMostActiveDay.fromJson(Map<String, dynamic> json) => YearMostActiveDay(
+        date: json['date'] as String? ?? '',
+        count: (json['count'] as num?)?.toInt() ?? 0,
+      );
+}
+
+/// Progress of the commit-history backfill that feeds a year's stats.
+class YearBackfill {
+  const YearBackfill({this.status = '', this.pending = 0, this.running = 0, this.done = 0, this.error = 0});
+
+  final String status;
+  final int pending;
+  final int running;
+  final int done;
+  final int error;
+
+  bool get isActive => status == 'pending' || status == 'running';
+
+  factory YearBackfill.fromJson(Map<String, dynamic> json) => YearBackfill(
+        status: json['status'] as String? ?? '',
+        pending: (json['pending'] as num?)?.toInt() ?? 0,
+        running: (json['running'] as num?)?.toInt() ?? 0,
+        done: (json['done'] as num?)?.toInt() ?? 0,
+        error: (json['error'] as num?)?.toInt() ?? 0,
+      );
+}
+
 class YearStats {
-  const YearStats({required this.year, required this.totalCommits, required this.activeDays, required this.longestStreak, required this.currentStreak, required this.monthlyTotals});
+  const YearStats({
+    required this.year,
+    required this.totalCommits,
+    required this.activeDays,
+    required this.longestStreak,
+    required this.currentStreak,
+    required this.monthlyTotals,
+    this.mostActiveDay,
+    this.busiestWeekday = '',
+    this.dailyCounts = const <String, int>{},
+    this.topRepos = const <YearTopRepo>[],
+    this.backfill,
+  });
 
   final int year;
   final int totalCommits;
@@ -375,15 +436,40 @@ class YearStats {
   final int longestStreak;
   final int currentStreak;
   final List<int> monthlyTotals;
+  final YearMostActiveDay? mostActiveDay;
+  final String busiestWeekday;
 
-  factory YearStats.fromJson(Map<String, dynamic> json) => YearStats(
-        year: (json['year'] as num?)?.toInt() ?? 0,
-        totalCommits: (json['total_commits'] as num?)?.toInt() ?? 0,
-        activeDays: (json['active_days'] as num?)?.toInt() ?? 0,
-        longestStreak: (json['longest_streak'] as num?)?.toInt() ?? 0,
-        currentStreak: (json['current_streak'] as num?)?.toInt() ?? 0,
-        monthlyTotals: (json['monthly_totals'] as List? ?? []).map((e) => (e as num).toInt()).toList(),
-      );
+  /// Sparse "YYYY-MM-DD" -> commit count map for the heatmap.
+  final Map<String, int> dailyCounts;
+  final List<YearTopRepo> topRepos;
+  final YearBackfill? backfill;
+
+  factory YearStats.fromJson(Map<String, dynamic> json) {
+    final rawMostActive = json['most_active_day'];
+    final rawDaily = json['daily_counts'];
+    final rawRepos = json['top_repos'];
+    final rawBackfill = json['backfill'];
+    return YearStats(
+      year: (json['year'] as num?)?.toInt() ?? 0,
+      totalCommits: (json['total_commits'] as num?)?.toInt() ?? 0,
+      activeDays: (json['active_days'] as num?)?.toInt() ?? 0,
+      longestStreak: (json['longest_streak'] as num?)?.toInt() ?? 0,
+      currentStreak: (json['current_streak'] as num?)?.toInt() ?? 0,
+      monthlyTotals: (json['monthly_totals'] as List? ?? []).map((e) => (e as num?)?.toInt() ?? 0).toList(),
+      mostActiveDay: rawMostActive is Map ? YearMostActiveDay.fromJson(rawMostActive.cast<String, dynamic>()) : null,
+      busiestWeekday: json['busiest_weekday'] as String? ?? '',
+      dailyCounts: rawDaily is Map
+          ? {
+              for (final entry in rawDaily.entries)
+                '${entry.key}': (entry.value as num?)?.toInt() ?? 0,
+            }
+          : const <String, int>{},
+      topRepos: rawRepos is List
+          ? rawRepos.whereType<Map>().map((e) => YearTopRepo.fromJson(e.cast<String, dynamic>())).toList()
+          : const <YearTopRepo>[],
+      backfill: rawBackfill is Map ? YearBackfill.fromJson(rawBackfill.cast<String, dynamic>()) : null,
+    );
+  }
 }
 
 /// Runtime Firebase configuration advertised by the server.

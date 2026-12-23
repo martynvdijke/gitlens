@@ -6,6 +6,7 @@ import '../../core/auth.dart';
 import '../../core/models.dart';
 import '../../ui/theme.dart';
 import '../../ui/widgets.dart';
+import '../wrapped/wrapped_screen.dart';
 
 class MetricsBundle {
   const MetricsBundle({required this.metrics, required this.history, required this.year});
@@ -80,6 +81,7 @@ class _MetricsScreenState extends ConsumerState<MetricsScreen> {
               if (bundle.year != null) ...[
                 SectionHeader(title: '${bundle.year!.year} in review', subtitle: '${bundle.year!.totalCommits} commits · ${bundle.year!.activeDays} active days'),
                 _YearCard(stats: bundle.year!),
+                _YearWrappedEntry(year: bundle.year!.year),
               ],
             ],
           ),
@@ -358,5 +360,89 @@ class _YearStat extends StatelessWidget {
       Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: gitLensBlue)),
       Text(label, style: const TextStyle(fontSize: 10, color: gitLensMuted)),
     ]);
+  }
+}
+
+/// Entry point from the Metrics screen into the full-screen Wrapped story.
+class _YearWrappedEntry extends StatelessWidget {
+  const _YearWrappedEntry({required this.year});
+
+  final int year;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+      child: Semantics(
+        button: true,
+        label: 'Open GitLens Wrapped $year',
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(16),
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  gitLensGreen.withValues(alpha: 0.20),
+                  gitLensSurface,
+                  gitLensBlue.withValues(alpha: 0.16),
+                ],
+              ),
+              border: Border.all(color: gitLensGreen.withValues(alpha: 0.45)),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  fullscreenDialog: true,
+                  builder: (_) => WrappedScreen(year: year),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                child: ExcludeSemantics(
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: gitLensGreen.withValues(alpha: 0.18),
+                          border: Border.all(color: gitLensGreen.withValues(alpha: 0.4)),
+                        ),
+                        child: const Icon(Icons.auto_awesome, color: gitLensGreen, size: 20),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'View your $year Wrapped',
+                              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, letterSpacing: -0.2),
+                            ),
+                            const SizedBox(height: 2),
+                            const Text(
+                              'Your year in commits, streaks and top repos.',
+                              style: TextStyle(fontSize: 11.5, color: gitLensMuted, height: 1.3),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const Icon(Icons.arrow_forward_rounded, size: 18, color: gitLensGreen),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
