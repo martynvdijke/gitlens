@@ -98,6 +98,7 @@ func main() {
 
 	sessionStore := middleware.NewSessionStore(db)
 	mobileAuthStore := auth.NewMobileAuthStore(db)
+	deviceStore := auth.NewDeviceStore(db)
 
 	if cfg := auth.LoadConfig(); cfg.Enabled && cfg.IssuerURL != "" && cfg.SessionSecret == "" {
 		log.Printf("ERROR: OIDC enabled but SESSION_SECRET is empty — OIDC sessions will fail-closed (set SESSION_SECRET)")
@@ -314,6 +315,7 @@ func main() {
 	syncer.SetTemplate(tmpl)
 
 	authHandler := handlers.NewAuthHandler(client, sessionStore, ghClient, providers)
+	deviceHandler := handlers.NewDeviceHandler(client, deviceStore, sessionStore)
 	dashHandler := handlers.NewDashboardHandler(client, sessionStore, ghClient, syncer)
 	settingsHandler := handlers.NewSettingsHandler(client, sessionStore, ghClient, providers, syncer)
 	apiTokenHandler := handlers.NewApiTokenHandler(client)
@@ -482,6 +484,15 @@ func main() {
 	// Registered before the auth middleware block so GET stays unauthenticated.
 	r.GET("/auth/demo", demoHandler.Login)
 	r.GET("/api/v1/auth/config", demoHandler.Config)
+
+	// 6-character device pairing: public JSON start/poll plus the signed-in
+	// browser approval page and CSRF-protected forms. Registered before the
+	// auth gates so the app can pair without an existing cookie.
+	r.POST("/auth/device/start", deviceHandler.Start)
+	r.POST("/auth/device/poll", deviceHandler.Poll)
+	r.GET("/auth/device", deviceHandler.Page)
+	r.POST("/auth/device/approve", middleware.CSRF(), deviceHandler.Approve)
+	r.POST("/auth/device/deny", middleware.CSRF(), deviceHandler.Deny)
 
 	// Protect all /api mutations (POST/PUT/PATCH/DELETE) with OIDC session, legacy session, or Bearer token.
 	// GET stays public. Exempt OIDC routes + health/metrics.
