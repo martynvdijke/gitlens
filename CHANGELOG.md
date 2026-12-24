@@ -1,3 +1,10 @@
+# [1.55.0](https://github.com/martynvdijke/gitlens/compare/v1.54.0...v1.55.0) (2026-12-24)
+
+
+### Features
+
+* **auth:** add 6-character device pairing login ([#114](https://github.com/martynvdijke/gitlens/issues/114)) ([3829a17](https://github.com/martynvdijke/gitlens/commit/3829a17605282e0613038b958242ad07737142bb))
+
 # [1.54.0](https://github.com/martynvdijke/gitlens/compare/v1.53.0...v1.54.0) (2026-12-23)
 
 
