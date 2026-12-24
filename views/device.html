@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="robots" content="noindex, nofollow">
+    <title>{{.Title}} · GitLens</title>
+    <link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootswatch@5.3.3/dist/darkly/bootstrap.min.css">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<nav class="navbar navbar-expand border-bottom border-secondary">
+    <div class="container navbar-inner">
+        <a href="/" class="navbar-brand d-flex align-items-center gap-2" aria-label="GitLens home">
+            <img src="/static/logo.svg" alt="" width="24" height="24">
+            <span class="fw-semibold fs-5">GitLens</span>
+        </a>
+        <span class="text-secondary small">Signed in as {{.UserLogin}}</span>
+    </div>
+</nav>
+<main class="container py-5" style="max-width: 560px;">
+    <div class="card border-secondary">
+        <div class="card-body p-4">
+            <h1 class="h4 fw-bold mb-2">Approve device sign-in</h1>
+            <p class="text-secondary small mb-4">Enter the six-character code shown on the device you want to sign in.</p>
+
+            {{if eq .State "approved"}}
+            <div class="alert alert-success" role="status">
+                <strong>Approved.</strong> {{.Message}}
+            </div>
+            {{else if eq .State "denied"}}
+            <div class="alert alert-warning" role="status">
+                <strong>Denied.</strong> {{.Message}}
+            </div>
+            {{else if eq .State "expired"}}
+            <div class="alert alert-warning" role="status">
+                <strong>Expired.</strong> {{.Message}}
+            </div>
+            {{else if eq .State "invalid"}}
+            <div class="alert alert-danger" role="status">
+                <strong>Not valid.</strong> {{.Message}}
+            </div>
+            {{else if eq .State "empty"}}
+            <div class="alert alert-secondary" role="status">{{.Message}}</div>
+            {{end}}
+
+            {{if eq .State "pending"}}
+            <div class="alert alert-info" role="status">
+                <div class="text-uppercase small fw-semibold mb-1">Waiting for approval</div>
+                <div class="fs-2 fw-bold font-monospace letter-spacing-wide" style="letter-spacing: 0.18em;">{{.DisplayCode}}</div>
+                {{if .DeviceName}}<div class="mt-2"><span class="text-secondary small">Device:</span> <strong>{{.DeviceName}}</strong></div>{{end}}
+                {{if .IP}}<div class="mt-1"><span class="text-secondary small">Requested from:</span> <span class="font-monospace">{{.IP}}</span></div>{{end}}
+                {{if .ExpiresAt}}<div class="mt-1"><span class="text-secondary small">Expires:</span> {{.ExpiresAt}}</div>{{end}}
+            </div>
+            <div class="alert alert-warning small" role="alert">{{.Warning}}</div>
+            {{end}}
+
+            <form method="post" action="/auth/device/approve" class="mb-3">
+                <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+                <label for="approve-code" class="form-label small text-secondary">Code</label>
+                <input id="approve-code" name="code" type="text" value="{{.Code}}" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123" class="form-control form-control-lg font-monospace text-uppercase" style="letter-spacing: 0.16em;" required>
+                {{if eq .State "pending"}}
+                <button type="submit" class="btn btn-success w-100 mt-3">Approve this device</button>
+                {{else}}
+                <button type="submit" class="btn btn-outline-success w-100 mt-3">Approve code</button>
+                {{end}}
+            </form>
+
+            <form method="post" action="/auth/device/deny">
+                <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+                <label for="deny-code" class="form-label small text-secondary">Code</label>
+                <input id="deny-code" name="code" type="text" value="{{.Code}}" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC123" class="form-control font-monospace text-uppercase" style="letter-spacing: 0.16em;" required>
+                <button type="submit" class="btn btn-outline-danger w-100 mt-3">Deny</button>
+            </form>
+
+            <p class="text-secondary small mt-4 mb-0">Approving signs that device in with your GitLens account. You can revoke the resulting token later under Settings → API tokens.</p>
+        </div>
+    </div>
+</main>
+</body>
+</html>
