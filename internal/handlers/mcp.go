@@ -15,6 +15,8 @@ import (
 	"gitlens/ent/event"
 	"gitlens/ent/repository"
 	"gitlens/ent/user"
+	"gitlens/internal/github"
+	appsync "gitlens/internal/sync"
 
 	"github.com/gin-gonic/gin"
 )
@@ -33,10 +35,24 @@ const (
 // the request, so clients only see repositories tracked by that user.
 type MCPHandler struct {
 	client *ent.Client
+	syncer *appsync.Syncer
+	gh     *github.Client
 }
 
 func NewMCPHandler(client *ent.Client) *MCPHandler {
 	return &MCPHandler{client: client}
+}
+
+// SetSyncer wires the repository syncer and provider registry used by write
+// tools that talk to the user's git provider.
+func (h *MCPHandler) SetSyncer(s *appsync.Syncer) {
+	h.syncer = s
+}
+
+// SetGitHubClient wires the GitHub API client used by repository import,
+// selection and Renovate rebase write tools.
+func (h *MCPHandler) SetGitHubClient(gh *github.Client) {
+	h.gh = gh
 }
 
 type rpcRequest struct {
@@ -203,7 +219,7 @@ func (h *MCPHandler) dispatch(ctx context.Context, userID int64, req rpcRequest)
 				"name":    mcpServerName,
 				"version": mcpServerVersion,
 			},
-			"instructions": "Read-only access to your GitLens tracked repositories, open pull-request branches, CI statuses, failing branches and recent events. Use list_failing to see failing default branches and failing open PR branches; use list_open_branches to see every open branch and its build status; use list_repositories or get_repository for repository details.",
+			"instructions": mcpInstructions(),
 		}, nil
 
 	case "ping":
@@ -290,7 +306,25 @@ func mcpFilterStatusSchema() map[string]any {
 	}
 }
 
+func mcpInstructions() string {
+	base := "Access to your GitLens tracked repositories, open pull-request branches, CI statuses, failing branches and recent events. Use list_failing to see failing default branches and failing open PR branches; use list_open_branches to see every open branch and its build status; use list_repositories or get_repository for repository details."
+	if !mcpWritesEnabled() {
+		return "Read-only " + strings.ToLower(base[:1]) + base[1:]
+	}
+	return base + " Write tools are enabled and let you merge/close pull requests, rerun CI, manage tracked repositories, dispatch workflows and update your preferences."
+}
+
+// mcpToolDefinitions returns read-only tools always; mutating tools are only
+// exposed when MCP_WRITES is truthy.
 func mcpToolDefinitions() []map[string]any {
+	tools := mcpReadToolDefinitions()
+	if mcpWritesEnabled() {
+		tools = append(tools, mcpWriteToolDefinitions()...)
+	}
+	return tools
+}
+
+func mcpReadToolDefinitions() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "get_overview",
@@ -404,6 +438,12 @@ func (h *MCPHandler) callTool(ctx context.Context, userID int64, name string, ra
 	case "list_events":
 		return h.toolListEvents(ctx, userID, rawArgs)
 	default:
+		if mcpIsWriteTool(name) {
+			if !mcpWritesEnabled() {
+				return nil, fmt.Errorf("write tools are disabled; set MCP_WRITES=enabled")
+			}
+			return h.callWriteTool(ctx, userID, name, rawArgs)
+		}
 		return nil, fmt.Errorf("unknown tool: %s", name)
 	}
 }
