@@ -16,6 +16,7 @@ import (
 	"gitlens/ent/user"
 	"gitlens/internal/github"
 	"gitlens/internal/provider"
+	appsync "gitlens/internal/sync"
 
 	"github.com/gin-gonic/gin"
 )
@@ -217,6 +218,10 @@ func (h *DashboardHandler) RenovateAll(c *gin.Context) {
 // support workflow dispatch. Individual failures do not abort the remaining
 // dispatches.
 func (h *DashboardHandler) dispatchWorkflow(ctx context.Context, u *ent.User, repos []*ent.Repository, workflowFile, ref string, inputs map[string]any) workflowDispatchResultsData {
+	return dispatchWorkflowWithSyncer(ctx, h.syncer, u, repos, workflowFile, ref, inputs)
+}
+
+func dispatchWorkflowWithSyncer(ctx context.Context, syncer *appsync.Syncer, u *ent.User, repos []*ent.Repository, workflowFile, ref string, inputs map[string]any) workflowDispatchResultsData {
 	results := make([]workflowDispatchResult, len(repos))
 	sem := make(chan struct{}, workflowDispatchConcurrency)
 	var wg sync.WaitGroup
@@ -254,7 +259,7 @@ func (h *DashboardHandler) dispatchWorkflow(ctx context.Context, u *ent.User, re
 			sem <- struct{}{}
 			defer func() { <-sem }()
 
-			p, token := h.syncer.ProviderFor(u, r)
+			p, token := syncer.ProviderFor(u, r)
 			err := p.DispatchWorkflow(ctx, token, r.Owner, r.Name, workflowFile, ref, inputs)
 
 			result := workflowDispatchResult{

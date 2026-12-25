@@ -130,6 +130,7 @@ All configuration is done via environment variables. For local development, plac
 | `DEPLOY_ALLOW_PRERELEASE` | `false` | Set to `true` to allow prerelease GitHub releases to trigger deploys |
 | `GOTIFY_URL` | — | Gotify server base URL (required for deploy notifications) |
 | `GOTIFY_TOKEN` | — | Gotify application token (required for deploy notifications) |
+| `MCP_WRITES` | — | Opt-in switch for mutating MCP tools (`1`, `true`, `yes` or `enabled`, case-insensitive). When unset/false, `POST /api/mcp` exposes read-only tools only. |
 | `SESSION_TTL` | `2160h` | Sliding session lifetime as a Go duration (default 90 days). Applies to OIDC and legacy browser sessions. |
 | `OIDC_ENABLED` | `true` if configured | Enable Authelia/OIDC SSO |
 | `OIDC_ISSUER_URL` | — | OIDC issuer URL |
@@ -332,12 +333,19 @@ keep using session authentication.
 
 ## MCP Server
 
-GitLens exposes a personal, read-only [Model Context Protocol](https://modelcontextprotocol.io/)
+GitLens exposes a personal [Model Context Protocol](https://modelcontextprotocol.io/)
 server over Streamable HTTP at `POST /api/mcp`. It authenticates with the same
 `Authorization: Bearer glt_<your-token>` personal access token and scopes every
-tool to the repositories tracked by the token's owner.
+tool to the repositories tracked by the token's owner. Cookies, browser
+sessions and CSRF tokens are never accepted for MCP calls.
 
-Available tools:
+Set `MCP_WRITES=enabled` (or `1`, `true`, `yes`) to expose the mutating tools
+listed below. When `MCP_WRITES` is unset or false, the server is read-only:
+mutating tools are omitted from `tools/list` and rejected as unknown tools.
+Write tools act with the token owner's stored provider credentials and always
+verify repository ownership before changing anything.
+
+Read tools (always available):
 
 | Tool | Description |
 |---|---|
@@ -347,6 +355,34 @@ Available tools:
 | `list_open_branches` | Open PR head branches with branch, base, CI build status and `failing` flag |
 | `list_failing` | Failing default-branch repositories plus failing open PR branches |
 | `list_events` | Recent workflow failure, release and PR-merge events |
+
+Write tools (only when `MCP_WRITES` is truthy):
+
+| Tool | Description |
+|---|---|
+| `merge_pull_request` | Merge one open PR in an owned repository |
+| `close_pull_request` | Close one PR without merging |
+| `rerun_pull_request_checks` | Re-queue failed workflow runs for a PR's head commit |
+| `batch_merge_pull_requests` | Merge multiple PRs with per-item ownership checks |
+| `batch_close_pull_requests` | Close multiple PRs with per-item ownership checks |
+| `merge_passing_pull_requests` | Merge mergeable PRs with a passing stored CI status |
+| `sync_repository` | Sync one tracked repository now |
+| `import_all_repositories` | Import all GitHub repositories accessible to the stored token |
+| `select_repositories` | Track selected repositories by provider repository ID |
+| `remove_repository` | Stop tracking one repository |
+| `renovate_all` | Dispatch `renovate.yml` to all tracked repositories |
+| `rebase_renovate` | Trigger Renovate rebase-all via the Dependency Dashboard issue |
+| `dispatch_workflow` | Dispatch a `workflow_dispatch` event to one or more repositories |
+| `update_sync_interval` | Change sync interval (1-1440 minutes) |
+| `update_umami` | Set or clear personal Umami analytics config |
+| `set_eink_mode` | Enable or disable e-ink mode |
+| `update_notification_prefs` | Update notification preference flags |
+| `register_device` | Register or refresh an FCM device token |
+| `unregister_device` | Remove one of your own device tokens |
+
+Deliberately excluded from MCP: API token create/revoke/rotate, provider token
+storage changes or clearing, account deletion, webhook auto-setup, and
+admin/global/test configuration endpoints.
 
 Example OpenCode remote MCP configuration:
 

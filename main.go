@@ -334,6 +334,8 @@ func main() {
 	badgeHandler := handlers.NewBadgeHandler(client)
 	trmnlHandler := handlers.NewTRMNLSummaryHandler(client)
 	mcpHandler := handlers.NewMCPHandler(client)
+	mcpHandler.SetSyncer(syncer)
+	mcpHandler.SetGitHubClient(ghClient)
 	gitHubAppHandler := handlers.NewGitHubAppHandler(client)
 	// Repos added through the UI and tokens saved in settings register their
 	// GitHub webhook automatically.
