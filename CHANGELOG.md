@@ -1,3 +1,10 @@
+# [1.56.0](https://github.com/martynvdijke/gitlens/compare/v1.55.0...v1.56.0) (2026-12-25)
+
+
+### Features
+
+* **mcp:** add opt-in write tools for repositories, PRs and settings ([#115](https://github.com/martynvdijke/gitlens/issues/115)) ([2c2f055](https://github.com/martynvdijke/gitlens/commit/2c2f05537f31358f13316706b1bbf5d02438767c))
+
 # [1.55.0](https://github.com/martynvdijke/gitlens/compare/v1.54.0...v1.55.0) (2026-12-24)
 
 
