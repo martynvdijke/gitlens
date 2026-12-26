@@ -1,3 +1,10 @@
+## [1.56.3](https://github.com/martynvdijke/gitlens/compare/v1.56.2...v1.56.3) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([38cda9c](https://github.com/martynvdijke/gitlens/commit/38cda9c28239253a3925d11bf1c8b216b9d711cf))
+
 ## [1.56.2](https://github.com/martynvdijke/gitlens/compare/v1.56.1...v1.56.2) (2026-12-26)
 
 
