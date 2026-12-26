@@ -187,7 +187,7 @@ release workflow after semantic-release publishes a version. It:
 - uploads it with `r0adkll/upload-google-play` using
   `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`;
 - uses `vars.ANDROID_PACKAGE_NAME` (default `xyz.vandijke.gitlens`),
-  `vars.GOOGLE_PLAY_TRACK` (default `internal`) and
+  `vars.GOOGLE_PLAY_TRACK` (default `alpha`) and
   `vars.GOOGLE_PLAY_RELEASE_STATUS` (default `completed`).
 
 The Play Console service account needs the **Release to testing tracks**
