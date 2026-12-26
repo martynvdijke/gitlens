@@ -1,3 +1,10 @@
+## [1.56.2](https://github.com/martynvdijke/gitlens/compare/v1.56.1...v1.56.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* **play-store:** publish releases to the closed testing track by default ([3e71803](https://github.com/martynvdijke/gitlens/commit/3e71803eecf8404eb02a903fc79aec83a40ece9b))
+
 ## [1.56.1](https://github.com/martynvdijke/gitlens/compare/v1.56.0...v1.56.1) (2026-12-25)
 
 # [1.56.0](https://github.com/martynvdijke/gitlens/compare/v1.55.0...v1.56.0) (2026-12-25)
