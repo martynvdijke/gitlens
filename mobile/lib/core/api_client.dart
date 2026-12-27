@@ -256,10 +256,7 @@ class ApiClient {
   /// Trades the one-time code from the system-browser OIDC flow for the
   /// signed `gitlens_session_oidc` session credential returned in `session`.
   Future<String> exchangeMobileAuthCode(String code) async {
-    final data = await _post(
-      '/api/auth/mobile/exchange',
-      body: {'code': code},
-    );
+    final data = await _post('/api/auth/mobile/exchange', body: {'code': code});
     final session = data is Map ? data['session'] : null;
     if (session is! String || session.trim().isEmpty) {
       throw ApiException('The server did not complete the sign-in.');
@@ -385,9 +382,43 @@ class ApiClient {
     return YearStats.fromJson(data.cast<String, dynamic>());
   }
 
-  Future<FeedPayload> feed({String since = '7d', String types = 'all'}) async {
-    final data = await _get('/feed', query: {'since': since, 'types': types});
+  Future<FeedPayload> feed({
+    String since = '7d',
+    String types = 'all',
+    String repo = '',
+  }) async {
+    final data = await _get(
+      '/feed',
+      query: {
+        'since': since,
+        'types': types,
+        if (repo.isNotEmpty) 'repo': repo,
+      },
+    );
     return FeedPayload.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<WorkflowDispatchOutcome> dispatchWorkflow({
+    required String workflow,
+    String ref = '',
+    String inputs = '',
+    required List<int> repoIds,
+  }) async {
+    final data = await _post(
+      '/workflows/dispatch',
+      body: {
+        'workflow': workflow,
+        'ref': ref,
+        'inputs': inputs,
+        'repo_ids': repoIds,
+      },
+    );
+    return WorkflowDispatchOutcome.fromJson(data as Map<String, dynamic>);
+  }
+
+  Future<WorkflowDispatchOutcome> renovateAll() async {
+    final data = await _post('/repos/renovate-all');
+    return WorkflowDispatchOutcome.fromJson(data as Map<String, dynamic>);
   }
 
   Future<ActionMessage> merge({

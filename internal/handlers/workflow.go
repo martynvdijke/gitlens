@@ -15,6 +15,7 @@ import (
 	"gitlens/ent/repository"
 	"gitlens/ent/user"
 	"gitlens/internal/github"
+	"gitlens/internal/middleware"
 	"gitlens/internal/provider"
 	appsync "gitlens/internal/sync"
 
@@ -30,10 +31,10 @@ const (
 )
 
 type workflowDispatchRepo struct {
-	ID            int
-	FullName      string
-	Provider      string
-	DefaultBranch string
+	ID            int    `json:"id"`
+	FullName      string `json:"full_name"`
+	Provider      string `json:"provider"`
+	DefaultBranch string `json:"default_branch"`
 }
 
 type workflowDispatchModalData struct {
@@ -43,20 +44,20 @@ type workflowDispatchModalData struct {
 }
 
 type workflowDispatchResult struct {
-	FullName string
-	Provider string
-	Ref      string
-	Status   string // success, failed, or skipped
-	Message  string
+	FullName string `json:"full_name"`
+	Provider string `json:"provider"`
+	Ref      string `json:"ref"`
+	Status   string `json:"status"` // success, failed, or skipped
+	Message  string `json:"message"`
 }
 
 type workflowDispatchResultsData struct {
-	Error     string
-	Results   []workflowDispatchResult
-	Total     int
-	Succeeded int
-	Failed    int
-	Skipped   int
+	Error     string                   `json:"error,omitempty"`
+	Results   []workflowDispatchResult `json:"results"`
+	Total     int                      `json:"total"`
+	Succeeded int                      `json:"succeeded"`
+	Failed    int                      `json:"failed"`
+	Skipped   int                      `json:"skipped"`
 }
 
 type workflowDispatchRequest struct {
@@ -175,7 +176,7 @@ func (h *DashboardHandler) RunWorkflow(c *gin.Context) {
 	}
 
 	results := h.dispatchWorkflow(ctx, u, ordered, workflowFile, req.Ref, inputs)
-	c.HTML(http.StatusOK, "workflow_dispatch_results", results)
+	writeWorkflowDispatchResults(c, results)
 }
 
 // RenovateAll dispatches the Renovate workflow to every repository tracked by
@@ -210,7 +211,7 @@ func (h *DashboardHandler) RenovateAll(c *gin.Context) {
 	}
 
 	results := h.dispatchWorkflow(ctx, u, repos, "renovate.yml", "", nil)
-	c.HTML(http.StatusOK, "workflow_dispatch_results", results)
+	writeWorkflowDispatchResults(c, results)
 }
 
 // dispatchWorkflow dispatches workflowFile to every repository in repos,
@@ -386,6 +387,18 @@ func friendlyWorkflowDispatchError(err error) string {
 	return "Failed to dispatch workflow."
 }
 
+func writeWorkflowDispatchResults(c *gin.Context, results workflowDispatchResultsData) {
+	if middleware.WantsJSON(c) {
+		c.JSON(http.StatusOK, results)
+		return
+	}
+	c.HTML(http.StatusOK, "workflow_dispatch_results", results)
+}
+
 func renderWorkflowDispatchError(c *gin.Context, message string) {
+	if middleware.WantsJSON(c) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": message})
+		return
+	}
 	c.HTML(http.StatusOK, "workflow_dispatch_results", workflowDispatchResultsData{Error: message})
 }

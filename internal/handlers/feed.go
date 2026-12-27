@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -44,6 +45,8 @@ type feedData struct {
 	Since  string      `json:"since"`
 	Types  string      `json:"types"`
 	Count  int         `json:"count"`
+	Repo   string      `json:"repo"`
+	Repos  []string    `json:"repos"`
 }
 
 func (h *FeedHandler) Feed(c *gin.Context) {
@@ -68,15 +71,17 @@ func (h *FeedHandler) queryFeed(c *gin.Context) *feedData {
 	userID := c.GetInt64("user_id")
 	u, err := h.client.User.Get(c.Request.Context(), int(userID))
 	if err != nil {
-		return &feedData{Groups: nil, Since: "7d", Types: "all"}
+		return &feedData{Groups: nil, Since: "7d", Types: "all", Repo: "", Repos: []string{}}
 	}
 
 	since := c.DefaultQuery("since", "7d")
 	typesParam := c.DefaultQuery("types", "all")
+	repoFilter := c.Query("repo")
 
 	if c.Request.Method == "POST" {
 		since = c.DefaultPostForm("since", "7d")
 		typesParam = c.DefaultPostForm("types", "all")
+		repoFilter = c.DefaultPostForm("repo", "")
 	}
 
 	var sinceTime time.Time
@@ -91,19 +96,46 @@ func (h *FeedHandler) queryFeed(c *gin.Context) *feedData {
 		sinceTime = time.Time{} // zero = no filter
 	}
 
-	// Build query
-	q := h.client.Event.Query().
-		Order(ent.Desc(event.FieldTimestamp)).
-		Limit(100)
-
-	if !sinceTime.IsZero() {
-		q = q.Where(event.TimestampGTE(sinceTime))
+	userRepos, err := h.client.Repository.Query().
+		Where(repository.HasUserWith(user.ID(u.ID))).
+		All(c.Request.Context())
+	if err != nil {
+		userRepos = nil
 	}
 
+	repos := make([]string, 0, len(userRepos))
+	for _, r := range userRepos {
+		repos = append(repos, r.FullName)
+	}
+	sort.SliceStable(repos, func(i, j int) bool {
+		return strings.ToLower(repos[i]) < strings.ToLower(repos[j])
+	})
+
+	if len(userRepos) == 0 {
+		return &feedData{Groups: nil, Since: since, Types: typesParam, Count: 0, Repo: "", Repos: repos}
+	}
+
+	repoIDs := make([]int, 0, len(userRepos))
+	repoNames := make(map[int]struct{ owner, name, full string }, len(userRepos))
+	selectedRepo := ""
+	for _, r := range userRepos {
+		if repoFilter != "" && r.FullName != repoFilter {
+			continue
+		}
+		repoIDs = append(repoIDs, r.ID)
+		repoNames[r.ID] = struct{ owner, name, full string }{r.Owner, r.Name, r.FullName}
+		if repoFilter != "" {
+			selectedRepo = r.FullName
+		}
+	}
+
+	if len(repoIDs) == 0 {
+		return &feedData{Groups: nil, Since: since, Types: typesParam, Count: 0, Repo: "", Repos: repos}
+	}
+
+	typeEnums := make([]event.Type, 0)
 	if typesParam != "" && typesParam != "all" {
-		typeList := strings.Split(typesParam, ",")
-		var typeEnums []event.Type
-		for _, t := range typeList {
+		for _, t := range strings.Split(typesParam, ",") {
 			switch strings.TrimSpace(t) {
 			case "release":
 				typeEnums = append(typeEnums, event.TypeRelease)
@@ -113,34 +145,64 @@ func (h *FeedHandler) queryFeed(c *gin.Context) *feedData {
 				typeEnums = append(typeEnums, event.TypePrMerge)
 			}
 		}
-		if len(typeEnums) > 0 {
-			q = q.Where(event.TypeIn(typeEnums...))
+	}
+	applyTypeFilter := len(typeEnums) > 0
+	failureRequested := true
+	nonFailureEnums := make([]event.Type, 0, len(typeEnums))
+	foundFailure := false
+	for _, t := range typeEnums {
+		if t == event.TypeWorkflowFailure {
+			foundFailure = true
+			continue
+		}
+		nonFailureEnums = append(nonFailureEnums, t)
+	}
+	if applyTypeFilter {
+		failureRequested = foundFailure
+	}
+	baseQuery := func() *ent.EventQuery {
+		q := h.client.Event.Query().
+			Where(event.RepoIDIn(repoIDs...))
+		if !sinceTime.IsZero() {
+			q = q.Where(event.TimestampGTE(sinceTime))
+		}
+		return q
+	}
+
+	dbEvents := make([]*ent.Event, 0)
+
+	if failureRequested {
+		failQuery := baseQuery().
+			Where(event.TypeEQ(event.TypeWorkflowFailure)).
+			Order(ent.Desc(event.FieldTimestamp)).
+			Limit(100)
+		failures, err := failQuery.All(c.Request.Context())
+		if err == nil {
+			dbEvents = append(dbEvents, failures...)
 		}
 	}
 
-	dbEvents, err := q.All(c.Request.Context())
-	if err != nil || len(dbEvents) == 0 {
-		return &feedData{Groups: nil, Since: since, Types: typesParam, Count: 0}
-	}
-
-	// Resolve repo names for events
-	repoIDs := make([]int, 0, len(dbEvents))
-	repoIDSet := make(map[int]bool)
-	for _, e := range dbEvents {
-		if !repoIDSet[e.RepoID] {
-			repoIDSet[e.RepoID] = true
-			repoIDs = append(repoIDs, e.RepoID)
+	remaining := 100 - len(dbEvents)
+	if remaining > 0 {
+		skipNonFailure := applyTypeFilter && len(nonFailureEnums) == 0
+		if !skipNonFailure {
+			nonFailQuery := baseQuery().
+				Order(ent.Desc(event.FieldTimestamp)).
+				Limit(remaining)
+			if applyTypeFilter {
+				nonFailQuery = nonFailQuery.Where(event.TypeIn(nonFailureEnums...))
+			} else {
+				nonFailQuery = nonFailQuery.Where(event.TypeNEQ(event.TypeWorkflowFailure))
+			}
+			nonFailures, err := nonFailQuery.All(c.Request.Context())
+			if err == nil {
+				dbEvents = append(dbEvents, nonFailures...)
+			}
 		}
 	}
 
-	repos, _ := h.client.Repository.Query().
-		Where(repository.HasUserWith(user.ID(u.ID))).
-		Where(repository.IDIn(repoIDs...)).
-		All(c.Request.Context())
-
-	repoNames := make(map[int]struct{ owner, name, full string })
-	for _, r := range repos {
-		repoNames[r.ID] = struct{ owner, name, full string }{r.Owner, r.Name, r.FullName}
+	if len(dbEvents) == 0 {
+		return &feedData{Groups: nil, Since: since, Types: typesParam, Count: 0, Repo: selectedRepo, Repos: repos}
 	}
 
 	// Group events by date
@@ -190,5 +252,7 @@ func (h *FeedHandler) queryFeed(c *gin.Context) *feedData {
 		Since:  since,
 		Types:  typesParam,
 		Count:  len(dbEvents),
+		Repo:   selectedRepo,
+		Repos:  repos,
 	}
 }

@@ -506,25 +506,31 @@
 {{end}}
 
 {{define "feed"}}
-<div class="card border-secondary mb-4">
+<div id="feed-section" class="card border-secondary mb-4">
 <div class="card-body">
     <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-3">
         <h5 class="card-title mb-0">Activity Feed</h5>
-        <form hx-post="/feed/filter" hx-target="#feed-section" hx-swap="innerHTML" class="d-flex align-items-center gap-2 flex-wrap">
-            <select name="since" class="form-select form-select-sm bg-dark text-light border-secondary" style="width:auto">
+        <form hx-post="/feed/filter" hx-target="#feed-section" hx-swap="outerHTML" class="d-flex align-items-center gap-2 flex-wrap">
+            <select name="since" class="form-select form-select-sm bg-dark text-light border-secondary" style="width:auto" aria-label="Time range" onchange="this.form.requestSubmit()">
                 <option value="24h" {{if eq .Since "24h"}}selected{{end}}>Last 24 hours</option>
                 <option value="7d" {{if eq .Since "7d"}}selected{{end}}>Last 7 days</option>
                 <option value="30d" {{if eq .Since "30d"}}selected{{end}}>Last 30 days</option>
                 <option value="all" {{if eq .Since "all"}}selected{{end}}>All time</option>
             </select>
-            <label class="d-inline-flex align-items-center gap-1 small text-secondary">
-                <input type="checkbox" name="types" value="release" class="form-check-input" {{if or (eq .Types "all") (contains .Types "release")}}checked{{end}} onchange="this.form.requestSubmit()"> Releases
+            <select name="repo" class="form-select form-select-sm bg-dark text-light border-secondary" style="width:auto;max-width:16rem" aria-label="Repository" onchange="this.form.requestSubmit()">
+                <option value="" {{if eq .Repo ""}}selected{{end}}>All repositories</option>
+                {{range .Repos}}
+                <option value="{{.}}" {{if eq $.Repo .}}selected{{end}}>{{.}}</option>
+                {{end}}
+            </select>
+            <label class="d-inline-flex align-items-center gap-1 small text-secondary mb-0">
+                <input type="checkbox" name="types" value="release" class="form-check-input mt-0" {{if or (eq .Types "all") (contains .Types "release")}}checked{{end}} onchange="if(!this.form.querySelectorAll('input[name=types]:checked').length){this.checked=true;return}this.form.requestSubmit()"> Releases
             </label>
-            <label class="d-inline-flex align-items-center gap-1 small text-secondary">
-                <input type="checkbox" name="types" value="workflow_failure" class="form-check-input" {{if or (eq .Types "all") (contains .Types "workflow_failure")}}checked{{end}} onchange="this.form.requestSubmit()"> Failures
+            <label class="d-inline-flex align-items-center gap-1 small text-secondary mb-0">
+                <input type="checkbox" name="types" value="workflow_failure" class="form-check-input mt-0" {{if or (eq .Types "all") (contains .Types "workflow_failure")}}checked{{end}} onchange="if(!this.form.querySelectorAll('input[name=types]:checked').length){this.checked=true;return}this.form.requestSubmit()"> Failures
             </label>
-            <label class="d-inline-flex align-items-center gap-1 small text-secondary">
-                <input type="checkbox" name="types" value="pr_merge" class="form-check-input" {{if or (eq .Types "all") (contains .Types "pr_merge")}}checked{{end}} onchange="this.form.requestSubmit()"> PR Merges
+            <label class="d-inline-flex align-items-center gap-1 small text-secondary mb-0">
+                <input type="checkbox" name="types" value="pr_merge" class="form-check-input mt-0" {{if or (eq .Types "all") (contains .Types "pr_merge")}}checked{{end}} onchange="if(!this.form.querySelectorAll('input[name=types]:checked').length){this.checked=true;return}this.form.requestSubmit()"> PR Merges
             </label>
         </form>
     </div>

@@ -387,6 +387,126 @@ func TestRenovateAll_NoTrackedRepos(t *testing.T) {
 	}
 }
 
+func postWorkflowJSON(t *testing.T, engine *gin.Engine, path string, payload any) *httptest.ResponseRecorder {
+	t.Helper()
+	body, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", path, bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	engine.ServeHTTP(w, req)
+	return w
+}
+
+func TestRunWorkflow_JSONDispatch(t *testing.T) {
+	fake := &mergeFakeProvider{name: "fake"}
+	h, client := newMergeTestHandler(t, map[string]provider.Provider{"fake": fake})
+	u := createMergeUser(t, client)
+	repo1 := createWorkflowRepo(t, client, u.ID, "acme", "one", "fake", "main")
+	repo2 := createWorkflowRepo(t, client, u.ID, "acme", "two", "fake", "develop")
+	engine := newWorkflowTestEngine(t, h, int64(u.ID))
+
+	w := postWorkflowJSON(t, engine, "/workflows/dispatch", map[string]any{
+		"workflow": "renovate.yml",
+		"ref":      "main",
+		"inputs":   `{"dryRun":true}`,
+		"repo_ids": []int{repo1.ID, repo2.ID},
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Errorf("expected JSON content type, got %q", ct)
+	}
+	var results workflowDispatchResultsData
+	if err := json.Unmarshal(w.Body.Bytes(), &results); err != nil {
+		t.Fatalf("decode response: %v: %s", err, w.Body.String())
+	}
+	if results.Total != 2 || results.Succeeded != 2 || results.Failed != 0 || results.Skipped != 0 {
+		t.Errorf("unexpected summary: %+v", results)
+	}
+	if len(results.Results) != 2 {
+		t.Fatalf("expected two results, got %+v", results.Results)
+	}
+	if results.Results[0].FullName != "acme/one" || results.Results[0].Status != "success" || results.Results[0].Ref != "main" {
+		t.Errorf("unexpected first result: %+v", results.Results[0])
+	}
+	if results.Results[1].FullName != "acme/two" || results.Results[1].Ref != "main" {
+		t.Errorf("unexpected second result: %+v", results.Results[1])
+	}
+	if len(fake.dispatchCalls) != 2 {
+		t.Fatalf("expected two dispatch calls, got %v", fake.dispatchCalls)
+	}
+}
+
+func TestRunWorkflow_JSONValidationError(t *testing.T) {
+	fake := &mergeFakeProvider{name: "fake"}
+	h, client := newMergeTestHandler(t, map[string]provider.Provider{"fake": fake})
+	u := createMergeUser(t, client)
+	engine := newWorkflowTestEngine(t, h, int64(u.ID))
+
+	w := postWorkflowJSON(t, engine, "/workflows/dispatch", map[string]any{
+		"workflow": "renovate.yml",
+		"repo_ids": []int{},
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Errorf("expected JSON content type, got %q", ct)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode response: %v: %s", err, w.Body.String())
+	}
+	if body["error"] == "" {
+		t.Errorf("expected error message, got %v", body)
+	}
+	if len(fake.dispatchCalls) != 0 {
+		t.Errorf("expected no dispatch calls, got %v", fake.dispatchCalls)
+	}
+}
+
+func TestRenovateAll_JSON(t *testing.T) {
+	fake := &mergeFakeProvider{name: "fake"}
+	h, client := newMergeTestHandler(t, map[string]provider.Provider{"fake": fake})
+	u := createMergeUser(t, client)
+	createWorkflowRepo(t, client, u.ID, "zeta", "one", "fake", "main")
+	createWorkflowRepo(t, client, u.ID, "alpha", "two", "fake", "develop")
+	createWorkflowRepo(t, client, u.ID, "acme", "legacy", "forgejo", "trunk")
+	engine := newWorkflowTestEngine(t, h, int64(u.ID))
+
+	w := postWorkflowJSON(t, engine, "/repos/renovate-all", map[string]any{})
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Errorf("expected JSON content type, got %q", ct)
+	}
+	var results workflowDispatchResultsData
+	if err := json.Unmarshal(w.Body.Bytes(), &results); err != nil {
+		t.Fatalf("decode response: %v: %s", err, w.Body.String())
+	}
+	if results.Total != 3 || results.Succeeded != 2 || results.Failed != 0 || results.Skipped != 1 {
+		t.Errorf("unexpected summary: %+v", results)
+	}
+	if len(results.Results) != 3 {
+		t.Fatalf("expected three results, got %+v", results.Results)
+	}
+	if results.Results[0].FullName != "acme/legacy" || results.Results[0].Status != "skipped" {
+		t.Errorf("unexpected first result: %+v", results.Results[0])
+	}
+	if results.Results[1].FullName != "alpha/two" || results.Results[1].Status != "success" {
+		t.Errorf("unexpected second result: %+v", results.Results[1])
+	}
+	if results.Results[2].FullName != "zeta/one" || results.Results[2].Status != "success" {
+		t.Errorf("unexpected last result: %+v", results.Results[2])
+	}
+}
+
 func TestRenovateAllButtonInReposTab(t *testing.T) {
 	raw, err := os.ReadFile("../../views/dashboard.html")
 	if err != nil {

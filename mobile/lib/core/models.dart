@@ -1,5 +1,11 @@
 class AppUser {
-  const AppUser({required this.id, required this.username, required this.name, required this.avatarUrl, required this.role});
+  const AppUser({
+    required this.id,
+    required this.username,
+    required this.name,
+    required this.avatarUrl,
+    required this.role,
+  });
 
   final int id;
   final String username;
@@ -8,12 +14,12 @@ class AppUser {
   final String role;
 
   factory AppUser.fromJson(Map<String, dynamic> json) => AppUser(
-        id: (json['id'] as num?)?.toInt() ?? 0,
-        username: json['username'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        avatarUrl: json['avatar_url'] as String? ?? '',
-        role: json['role'] as String? ?? 'user',
-      );
+    id: (json['id'] as num?)?.toInt() ?? 0,
+    username: json['username'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    avatarUrl: json['avatar_url'] as String? ?? '',
+    role: json['role'] as String? ?? 'user',
+  );
 }
 
 class PullRequestSummary {
@@ -39,7 +45,8 @@ class PullRequestSummary {
   final String mergeableState;
   final String buildStatus;
 
-  factory PullRequestSummary.fromJson(Map<String, dynamic> json) => PullRequestSummary(
+  factory PullRequestSummary.fromJson(Map<String, dynamic> json) =>
+      PullRequestSummary(
         number: (json['n'] as num?)?.toInt() ?? 0,
         title: json['t'] as String? ?? '',
         author: json['a'] as String? ?? '',
@@ -99,7 +106,8 @@ class Repository {
   final DateTime? syncedAt;
   final String backfillStatus;
 
-  int get totalCommits => featCount + fixCount + docsCount + choreCount + otherCommitCount;
+  int get totalCommits =>
+      featCount + fixCount + docsCount + choreCount + otherCommitCount;
 
   factory Repository.fromJson(Map<String, dynamic> json) {
     final rawPrs = json['pull_requests'];
@@ -123,7 +131,12 @@ class Repository {
       otherCommitCount: (json['other_commit_count'] as num?)?.toInt() ?? 0,
       openPrCount: (json['open_pr_count'] as num?)?.toInt() ?? 0,
       pullRequests: rawPrs is List
-          ? rawPrs.whereType<Map>().map((e) => PullRequestSummary.fromJson(e.cast<String, dynamic>())).toList()
+          ? rawPrs
+                .whereType<Map>()
+                .map(
+                  (e) => PullRequestSummary.fromJson(e.cast<String, dynamic>()),
+                )
+                .toList()
           : const [],
       syncedAt: DateTime.tryParse(json['synced_at'] as String? ?? ''),
       backfillStatus: json['backfill_status'] as String? ?? '',
@@ -132,7 +145,13 @@ class Repository {
 }
 
 class RepoOverview {
-  const RepoOverview({required this.totalRepos, required this.openPrs, required this.failingRepos, required this.totalReleases, required this.lastSyncTime});
+  const RepoOverview({
+    required this.totalRepos,
+    required this.openPrs,
+    required this.failingRepos,
+    required this.totalReleases,
+    required this.lastSyncTime,
+  });
 
   final int totalRepos;
   final int openPrs;
@@ -141,12 +160,12 @@ class RepoOverview {
   final String lastSyncTime;
 
   factory RepoOverview.fromJson(Map<String, dynamic> json) => RepoOverview(
-        totalRepos: (json['total_repos'] as num?)?.toInt() ?? 0,
-        openPrs: (json['open_prs'] as num?)?.toInt() ?? 0,
-        failingRepos: (json['failing_repos'] as num?)?.toInt() ?? 0,
-        totalReleases: (json['total_releases'] as num?)?.toInt() ?? 0,
-        lastSyncTime: json['last_sync_time'] as String? ?? '',
-      );
+    totalRepos: (json['total_repos'] as num?)?.toInt() ?? 0,
+    openPrs: (json['open_prs'] as num?)?.toInt() ?? 0,
+    failingRepos: (json['failing_repos'] as num?)?.toInt() ?? 0,
+    totalReleases: (json['total_releases'] as num?)?.toInt() ?? 0,
+    lastSyncTime: json['last_sync_time'] as String? ?? '',
+  );
 }
 
 class ReposPayload {
@@ -155,8 +174,11 @@ class ReposPayload {
   final List<Repository> repos;
 
   factory ReposPayload.fromJson(Map<String, dynamic> json) => ReposPayload(
-        repos: (json['repos'] as List? ?? []).whereType<Map>().map((e) => Repository.fromJson(e.cast<String, dynamic>())).toList(),
-      );
+    repos: (json['repos'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => Repository.fromJson(e.cast<String, dynamic>()))
+        .toList(),
+  );
 }
 
 class DashboardPayload {
@@ -165,9 +187,15 @@ class DashboardPayload {
   final List<Repository> repos;
   final RepoOverview overview;
 
-  factory DashboardPayload.fromJson(Map<String, dynamic> json) => DashboardPayload(
-        repos: (json['repos'] as List? ?? []).whereType<Map>().map((e) => Repository.fromJson(e.cast<String, dynamic>())).toList(),
-        overview: RepoOverview.fromJson((json['overview'] as Map? ?? {}).cast<String, dynamic>()),
+  factory DashboardPayload.fromJson(Map<String, dynamic> json) =>
+      DashboardPayload(
+        repos: (json['repos'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => Repository.fromJson(e.cast<String, dynamic>()))
+            .toList(),
+        overview: RepoOverview.fromJson(
+          (json['overview'] as Map? ?? {}).cast<String, dynamic>(),
+        ),
       );
 }
 
@@ -203,33 +231,45 @@ class PullRequest {
 
   bool get buildPassing => buildStatus == 'success';
   bool get buildFailing => buildStatus == 'failure';
-  bool get mergeable => mergeableState != 'dirty' && mergeableState != 'blocked';
+  bool get mergeable =>
+      mergeableState != 'dirty' && mergeableState != 'blocked';
 
   factory PullRequest.fromJson(Map<String, dynamic> json) => PullRequest(
-        repoId: (json['repo_id'] as num?)?.toInt() ?? 0,
-        repoFullName: json['repo_full_name'] as String? ?? '',
-        number: (json['number'] as num?)?.toInt() ?? 0,
-        title: json['title'] as String? ?? '',
-        author: json['author'] as String? ?? '',
-        createdAt: json['created_at'] as String? ?? '',
-        htmlUrl: json['html_url'] as String? ?? '',
-        headRef: json['head_ref'] as String? ?? '',
-        baseRef: json['base_ref'] as String? ?? '',
-        mergeableState: json['mergeable_state'] as String? ?? '',
-        buildStatus: json['build_status'] as String? ?? '',
-      );
+    repoId: (json['repo_id'] as num?)?.toInt() ?? 0,
+    repoFullName: json['repo_full_name'] as String? ?? '',
+    number: (json['number'] as num?)?.toInt() ?? 0,
+    title: json['title'] as String? ?? '',
+    author: json['author'] as String? ?? '',
+    createdAt: json['created_at'] as String? ?? '',
+    htmlUrl: json['html_url'] as String? ?? '',
+    headRef: json['head_ref'] as String? ?? '',
+    baseRef: json['base_ref'] as String? ?? '',
+    mergeableState: json['mergeable_state'] as String? ?? '',
+    buildStatus: json['build_status'] as String? ?? '',
+  );
 }
 
 class PullRequestsPayload {
-  const PullRequestsPayload({required this.pullRequests, required this.repos, required this.passingCount});
+  const PullRequestsPayload({
+    required this.pullRequests,
+    required this.repos,
+    required this.passingCount,
+  });
 
   final List<PullRequest> pullRequests;
   final List<Repository> repos;
   final int passingCount;
 
-  factory PullRequestsPayload.fromJson(Map<String, dynamic> json) => PullRequestsPayload(
-        pullRequests: (json['prs'] as List? ?? []).whereType<Map>().map((e) => PullRequest.fromJson(e.cast<String, dynamic>())).toList(),
-        repos: (json['repos'] as List? ?? []).whereType<Map>().map((e) => Repository.fromJson(e.cast<String, dynamic>())).toList(),
+  factory PullRequestsPayload.fromJson(Map<String, dynamic> json) =>
+      PullRequestsPayload(
+        pullRequests: (json['prs'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => PullRequest.fromJson(e.cast<String, dynamic>()))
+            .toList(),
+        repos: (json['repos'] as List? ?? [])
+            .whereType<Map>()
+            .map((e) => Repository.fromJson(e.cast<String, dynamic>()))
+            .toList(),
         passingCount: (json['passing_count'] as num?)?.toInt() ?? 0,
       );
 }
@@ -270,22 +310,22 @@ class DoraMetrics {
   final double releasesPerRepo;
 
   factory DoraMetrics.fromJson(Map<String, dynamic> json) => DoraMetrics(
-        totalRepos: (json['totalRepos'] as num?)?.toInt() ?? 0,
-        totalReleases: (json['totalReleases'] as num?)?.toInt() ?? 0,
-        totalCommits: (json['totalCommits'] as num?)?.toInt() ?? 0,
-        featCount: (json['featCount'] as num?)?.toInt() ?? 0,
-        fixCount: (json['fixCount'] as num?)?.toInt() ?? 0,
-        docsCount: (json['docsCount'] as num?)?.toInt() ?? 0,
-        choreCount: (json['choreCount'] as num?)?.toInt() ?? 0,
-        otherCount: (json['otherCount'] as num?)?.toInt() ?? 0,
-        workflowPassRate: (json['workflowPassRate'] as num?)?.toDouble() ?? 0,
-        avgLeadTimeHours: (json['avgLeadTimeHours'] as num?)?.toDouble() ?? 0,
-        featPct: (json['featPct'] as num?)?.toDouble() ?? 0,
-        fixPct: (json['fixPct'] as num?)?.toDouble() ?? 0,
-        docsPct: (json['docsPct'] as num?)?.toDouble() ?? 0,
-        chorePct: (json['chorePct'] as num?)?.toDouble() ?? 0,
-        releasesPerRepo: (json['releasesPerRepo'] as num?)?.toDouble() ?? 0,
-      );
+    totalRepos: (json['totalRepos'] as num?)?.toInt() ?? 0,
+    totalReleases: (json['totalReleases'] as num?)?.toInt() ?? 0,
+    totalCommits: (json['totalCommits'] as num?)?.toInt() ?? 0,
+    featCount: (json['featCount'] as num?)?.toInt() ?? 0,
+    fixCount: (json['fixCount'] as num?)?.toInt() ?? 0,
+    docsCount: (json['docsCount'] as num?)?.toInt() ?? 0,
+    choreCount: (json['choreCount'] as num?)?.toInt() ?? 0,
+    otherCount: (json['otherCount'] as num?)?.toInt() ?? 0,
+    workflowPassRate: (json['workflowPassRate'] as num?)?.toDouble() ?? 0,
+    avgLeadTimeHours: (json['avgLeadTimeHours'] as num?)?.toDouble() ?? 0,
+    featPct: (json['featPct'] as num?)?.toDouble() ?? 0,
+    fixPct: (json['fixPct'] as num?)?.toDouble() ?? 0,
+    docsPct: (json['docsPct'] as num?)?.toDouble() ?? 0,
+    chorePct: (json['chorePct'] as num?)?.toDouble() ?? 0,
+    releasesPerRepo: (json['releasesPerRepo'] as num?)?.toDouble() ?? 0,
+  );
 }
 
 class MetricsPayload {
@@ -294,12 +334,21 @@ class MetricsPayload {
   final DoraMetrics metrics;
 
   factory MetricsPayload.fromJson(Map<String, dynamic> json) => MetricsPayload(
-        metrics: DoraMetrics.fromJson((json['metrics'] as Map? ?? {}).cast<String, dynamic>()),
-      );
+    metrics: DoraMetrics.fromJson(
+      (json['metrics'] as Map? ?? {}).cast<String, dynamic>(),
+    ),
+  );
 }
 
 class MetricsSnapshot {
-  const MetricsSnapshot({required this.timestamp, required this.repoName, required this.totalCommits, required this.releaseCount, required this.avgLeadTimeHours, required this.workflowStatus});
+  const MetricsSnapshot({
+    required this.timestamp,
+    required this.repoName,
+    required this.totalCommits,
+    required this.releaseCount,
+    required this.avgLeadTimeHours,
+    required this.workflowStatus,
+  });
 
   final DateTime? timestamp;
   final String repoName;
@@ -308,18 +357,27 @@ class MetricsSnapshot {
   final double avgLeadTimeHours;
   final String workflowStatus;
 
-  factory MetricsSnapshot.fromJson(Map<String, dynamic> json) => MetricsSnapshot(
+  factory MetricsSnapshot.fromJson(Map<String, dynamic> json) =>
+      MetricsSnapshot(
         timestamp: DateTime.tryParse(json['timestamp'] as String? ?? ''),
         repoName: json['repo_name'] as String? ?? '',
         totalCommits: (json['total_commits_fetched'] as num?)?.toInt() ?? 0,
         releaseCount: (json['release_count'] as num?)?.toInt() ?? 0,
-        avgLeadTimeHours: (json['avg_lead_time_hours'] as num?)?.toDouble() ?? 0,
+        avgLeadTimeHours:
+            (json['avg_lead_time_hours'] as num?)?.toDouble() ?? 0,
         workflowStatus: json['workflow_status'] as String? ?? '',
       );
 }
 
 class FeedEvent {
-  const FeedEvent({required this.type, required this.title, required this.url, required this.timestamp, required this.repoFull, required this.metadata});
+  const FeedEvent({
+    required this.type,
+    required this.title,
+    required this.url,
+    required this.timestamp,
+    required this.repoFull,
+    required this.metadata,
+  });
 
   final String type;
   final String title;
@@ -329,13 +387,13 @@ class FeedEvent {
   final String metadata;
 
   factory FeedEvent.fromJson(Map<String, dynamic> json) => FeedEvent(
-        type: json['type'] as String? ?? '',
-        title: json['title'] as String? ?? '',
-        url: json['url'] as String? ?? '',
-        timestamp: DateTime.tryParse(json['timestamp'] as String? ?? ''),
-        repoFull: json['repo_full'] as String? ?? '',
-        metadata: json['metadata'] as String? ?? '',
-      );
+    type: json['type'] as String? ?? '',
+    title: json['title'] as String? ?? '',
+    url: json['url'] as String? ?? '',
+    timestamp: DateTime.tryParse(json['timestamp'] as String? ?? ''),
+    repoFull: json['repo_full'] as String? ?? '',
+    metadata: json['metadata'] as String? ?? '',
+  );
 }
 
 class FeedGroup {
@@ -345,40 +403,139 @@ class FeedGroup {
   final List<FeedEvent> events;
 
   factory FeedGroup.fromJson(Map<String, dynamic> json) => FeedGroup(
-        date: json['date'] as String? ?? '',
-        events: (json['events'] as List? ?? []).whereType<Map>().map((e) => FeedEvent.fromJson(e.cast<String, dynamic>())).toList(),
-      );
+    date: json['date'] as String? ?? '',
+    events: (json['events'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => FeedEvent.fromJson(e.cast<String, dynamic>()))
+        .toList(),
+  );
 }
 
 class FeedPayload {
-  const FeedPayload({required this.groups, required this.count, required this.since, required this.types});
+  const FeedPayload({
+    required this.groups,
+    required this.count,
+    required this.since,
+    required this.types,
+    this.repo = '',
+    this.repos = const <String>[],
+  });
 
   final List<FeedGroup> groups;
   final int count;
   final String since;
   final String types;
+  final String repo;
+  final List<String> repos;
 
   factory FeedPayload.fromJson(Map<String, dynamic> json) => FeedPayload(
-        groups: (json['groups'] as List? ?? []).whereType<Map>().map((e) => FeedGroup.fromJson(e.cast<String, dynamic>())).toList(),
-        count: (json['count'] as num?)?.toInt() ?? 0,
-        since: json['since'] as String? ?? '7d',
-        types: json['types'] as String? ?? 'all',
+    groups: (json['groups'] as List? ?? [])
+        .whereType<Map>()
+        .map((e) => FeedGroup.fromJson(e.cast<String, dynamic>()))
+        .toList(),
+    count: (json['count'] as num?)?.toInt() ?? 0,
+    since: json['since'] as String? ?? '7d',
+    types: json['types'] as String? ?? 'all',
+    repo: json['repo'] as String? ?? '',
+    repos: (json['repos'] as List? ?? []).map((e) => '$e').toList(),
+  );
+}
+
+/// Result for one repository in a workflow dispatch or Renovate-all response.
+class WorkflowDispatchResult {
+  const WorkflowDispatchResult({
+    this.fullName = '',
+    this.provider = '',
+    this.ref = '',
+    this.status = '',
+    this.message = '',
+  });
+
+  final String fullName;
+  final String provider;
+  final String ref;
+  final String status;
+  final String message;
+
+  bool get succeeded => status == 'dispatched' || status == 'success';
+
+  factory WorkflowDispatchResult.fromJson(Map<String, dynamic> json) =>
+      WorkflowDispatchResult(
+        fullName: json['full_name'] as String? ?? '',
+        provider: json['provider'] as String? ?? '',
+        ref: json['ref'] as String? ?? '',
+        status: json['status'] as String? ?? '',
+        message: json['message'] as String? ?? '',
       );
+}
+
+/// Aggregate result of dispatching a workflow or running Renovate across repos.
+class WorkflowDispatchOutcome {
+  const WorkflowDispatchOutcome({
+    this.error = '',
+    this.results = const <WorkflowDispatchResult>[],
+    this.total = 0,
+    this.succeeded = 0,
+    this.failed = 0,
+    this.skipped = 0,
+  });
+
+  final String error;
+  final List<WorkflowDispatchResult> results;
+  final int total;
+  final int succeeded;
+  final int failed;
+  final int skipped;
+
+  bool get ok => error.isEmpty && failed == 0;
+
+  String get summary {
+    if (error.isNotEmpty) return error;
+    final parts = <String>['Dispatched to $succeeded of $total repositories.'];
+    if (failed > 0) parts.add('$failed failed.');
+    if (skipped > 0) parts.add('$skipped skipped.');
+    return parts.join(' ');
+  }
+
+  factory WorkflowDispatchOutcome.fromJson(Map<String, dynamic> json) {
+    final rawResults = json['results'];
+    return WorkflowDispatchOutcome(
+      error: json['error'] as String? ?? '',
+      results: rawResults is List
+          ? rawResults
+                .whereType<Map>()
+                .map(
+                  (e) => WorkflowDispatchResult.fromJson(
+                    e.cast<String, dynamic>(),
+                  ),
+                )
+                .toList()
+          : const <WorkflowDispatchResult>[],
+      total: (json['total'] as num?)?.toInt() ?? 0,
+      succeeded: (json['succeeded'] as num?)?.toInt() ?? 0,
+      failed: (json['failed'] as num?)?.toInt() ?? 0,
+      skipped: (json['skipped'] as num?)?.toInt() ?? 0,
+    );
+  }
 }
 
 /// One repository in a year's commit leaderboard.
 class YearTopRepo {
-  const YearTopRepo({required this.repoId, required this.fullName, required this.commits});
+  const YearTopRepo({
+    required this.repoId,
+    required this.fullName,
+    required this.commits,
+  });
 
   final int repoId;
   final String fullName;
   final int commits;
 
   factory YearTopRepo.fromJson(Map<String, dynamic> json) => YearTopRepo(
-        repoId: (json['repo_id'] as num?)?.toInt() ?? 0,
-        fullName: json['full_name'] as String? ?? '',
-        commits: (json['commits'] as num?)?.toInt() ?? 0,
-      );
+    repoId: (json['repo_id'] as num?)?.toInt() ?? 0,
+    fullName: json['full_name'] as String? ?? '',
+    commits: (json['commits'] as num?)?.toInt() ?? 0,
+  );
 }
 
 /// The single most active day of a year.
@@ -388,7 +545,8 @@ class YearMostActiveDay {
   final String date;
   final int count;
 
-  factory YearMostActiveDay.fromJson(Map<String, dynamic> json) => YearMostActiveDay(
+  factory YearMostActiveDay.fromJson(Map<String, dynamic> json) =>
+      YearMostActiveDay(
         date: json['date'] as String? ?? '',
         count: (json['count'] as num?)?.toInt() ?? 0,
       );
@@ -396,7 +554,13 @@ class YearMostActiveDay {
 
 /// Progress of the commit-history backfill that feeds a year's stats.
 class YearBackfill {
-  const YearBackfill({this.status = '', this.pending = 0, this.running = 0, this.done = 0, this.error = 0});
+  const YearBackfill({
+    this.status = '',
+    this.pending = 0,
+    this.running = 0,
+    this.done = 0,
+    this.error = 0,
+  });
 
   final String status;
   final int pending;
@@ -407,12 +571,12 @@ class YearBackfill {
   bool get isActive => status == 'pending' || status == 'running';
 
   factory YearBackfill.fromJson(Map<String, dynamic> json) => YearBackfill(
-        status: json['status'] as String? ?? '',
-        pending: (json['pending'] as num?)?.toInt() ?? 0,
-        running: (json['running'] as num?)?.toInt() ?? 0,
-        done: (json['done'] as num?)?.toInt() ?? 0,
-        error: (json['error'] as num?)?.toInt() ?? 0,
-      );
+    status: json['status'] as String? ?? '',
+    pending: (json['pending'] as num?)?.toInt() ?? 0,
+    running: (json['running'] as num?)?.toInt() ?? 0,
+    done: (json['done'] as num?)?.toInt() ?? 0,
+    error: (json['error'] as num?)?.toInt() ?? 0,
+  );
 }
 
 class YearStats {
@@ -455,8 +619,12 @@ class YearStats {
       activeDays: (json['active_days'] as num?)?.toInt() ?? 0,
       longestStreak: (json['longest_streak'] as num?)?.toInt() ?? 0,
       currentStreak: (json['current_streak'] as num?)?.toInt() ?? 0,
-      monthlyTotals: (json['monthly_totals'] as List? ?? []).map((e) => (e as num?)?.toInt() ?? 0).toList(),
-      mostActiveDay: rawMostActive is Map ? YearMostActiveDay.fromJson(rawMostActive.cast<String, dynamic>()) : null,
+      monthlyTotals: (json['monthly_totals'] as List? ?? [])
+          .map((e) => (e as num?)?.toInt() ?? 0)
+          .toList(),
+      mostActiveDay: rawMostActive is Map
+          ? YearMostActiveDay.fromJson(rawMostActive.cast<String, dynamic>())
+          : null,
       busiestWeekday: json['busiest_weekday'] as String? ?? '',
       dailyCounts: rawDaily is Map
           ? {
@@ -465,9 +633,14 @@ class YearStats {
             }
           : const <String, int>{},
       topRepos: rawRepos is List
-          ? rawRepos.whereType<Map>().map((e) => YearTopRepo.fromJson(e.cast<String, dynamic>())).toList()
+          ? rawRepos
+                .whereType<Map>()
+                .map((e) => YearTopRepo.fromJson(e.cast<String, dynamic>()))
+                .toList()
           : const <YearTopRepo>[],
-      backfill: rawBackfill is Map ? YearBackfill.fromJson(rawBackfill.cast<String, dynamic>()) : null,
+      backfill: rawBackfill is Map
+          ? YearBackfill.fromJson(rawBackfill.cast<String, dynamic>())
+          : null,
     );
   }
 }
@@ -501,7 +674,8 @@ class NotificationConfig {
       appId.isNotEmpty &&
       senderId.isNotEmpty;
 
-  factory NotificationConfig.fromJson(Map<String, dynamic> json) => NotificationConfig(
+  factory NotificationConfig.fromJson(Map<String, dynamic> json) =>
+      NotificationConfig(
         enabled: json['enabled'] == true,
         projectId: json['project_id'] as String? ?? '',
         apiKey: json['api_key'] as String? ?? '',
@@ -511,13 +685,13 @@ class NotificationConfig {
       );
 
   Map<String, dynamic> toJson() => {
-        'enabled': enabled,
-        'project_id': projectId,
-        'api_key': apiKey,
-        'app_id': appId,
-        'sender_id': senderId,
-        'storage_bucket': storageBucket,
-      };
+    'enabled': enabled,
+    'project_id': projectId,
+    'api_key': apiKey,
+    'app_id': appId,
+    'sender_id': senderId,
+    'storage_bucket': storageBucket,
+  };
 
   static const disabled = NotificationConfig();
 }
@@ -540,7 +714,8 @@ class NotificationPrefs {
   final bool notifyPrMerge;
   final bool notifyWorkflowFailure;
 
-  factory NotificationPrefs.fromJson(Map<String, dynamic> json) => NotificationPrefs(
+  factory NotificationPrefs.fromJson(Map<String, dynamic> json) =>
+      NotificationPrefs(
         notificationsEnabled: json['notifications_enabled'] == true,
         notifyWeb: json['notify_web'] == true,
         notifyAndroid: json['notify_android'] != false,
@@ -550,13 +725,13 @@ class NotificationPrefs {
       );
 
   Map<String, dynamic> toJson() => {
-        'notifications_enabled': notificationsEnabled,
-        'notify_web': notifyWeb,
-        'notify_android': notifyAndroid,
-        'notify_release': notifyRelease,
-        'notify_pr_merge': notifyPrMerge,
-        'notify_workflow_failure': notifyWorkflowFailure,
-      };
+    'notifications_enabled': notificationsEnabled,
+    'notify_web': notifyWeb,
+    'notify_android': notifyAndroid,
+    'notify_release': notifyRelease,
+    'notify_pr_merge': notifyPrMerge,
+    'notify_workflow_failure': notifyWorkflowFailure,
+  };
 
   NotificationPrefs copyWith({
     bool? notificationsEnabled,
@@ -565,19 +740,23 @@ class NotificationPrefs {
     bool? notifyRelease,
     bool? notifyPrMerge,
     bool? notifyWorkflowFailure,
-  }) =>
-      NotificationPrefs(
-        notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
-        notifyWeb: notifyWeb ?? this.notifyWeb,
-        notifyAndroid: notifyAndroid ?? this.notifyAndroid,
-        notifyRelease: notifyRelease ?? this.notifyRelease,
-        notifyPrMerge: notifyPrMerge ?? this.notifyPrMerge,
-        notifyWorkflowFailure: notifyWorkflowFailure ?? this.notifyWorkflowFailure,
-      );
+  }) => NotificationPrefs(
+    notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+    notifyWeb: notifyWeb ?? this.notifyWeb,
+    notifyAndroid: notifyAndroid ?? this.notifyAndroid,
+    notifyRelease: notifyRelease ?? this.notifyRelease,
+    notifyPrMerge: notifyPrMerge ?? this.notifyPrMerge,
+    notifyWorkflowFailure: notifyWorkflowFailure ?? this.notifyWorkflowFailure,
+  );
 }
 
 class ActionMessage {
-  const ActionMessage({required this.ok, required this.message, this.details, this.failed});
+  const ActionMessage({
+    required this.ok,
+    required this.message,
+    this.details,
+    this.failed,
+  });
 
   final bool ok;
   final String message;
@@ -585,9 +764,9 @@ class ActionMessage {
   final List<String>? failed;
 
   factory ActionMessage.fromJson(Map<String, dynamic> json) => ActionMessage(
-        ok: json['ok'] as bool? ?? json['error'] == null,
-        message: json['message'] as String? ?? json['error'] as String? ?? 'Done',
-        details: json['details'] as String?,
-        failed: (json['failed'] as List?)?.map((e) => '$e').toList(),
-      );
+    ok: json['ok'] as bool? ?? json['error'] == null,
+    message: json['message'] as String? ?? json['error'] as String? ?? 'Done',
+    details: json['details'] as String?,
+    failed: (json['failed'] as List?)?.map((e) => '$e').toList(),
+  );
 }
