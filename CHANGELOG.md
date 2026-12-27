@@ -1,3 +1,5 @@
+## [1.57.1](https://github.com/martynvdijke/gitlens/compare/v1.57.0...v1.57.1) (2026-12-27)
+
 # [1.57.0](https://github.com/martynvdijke/gitlens/compare/v1.56.3...v1.57.0) (2026-12-27)
 
 
