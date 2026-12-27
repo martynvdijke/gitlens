@@ -1,3 +1,10 @@
+# [1.57.0](https://github.com/martynvdijke/gitlens/compare/v1.56.3...v1.57.0) (2026-12-27)
+
+
+### Features
+
+* **activity:** prioritize failed runs and add workflow controls ([936563d](https://github.com/martynvdijke/gitlens/commit/936563def4034b2d5bdeb37664a882f933a7b6f5))
+
 ## [1.56.3](https://github.com/martynvdijke/gitlens/compare/v1.56.2...v1.56.3) (2026-12-26)
 
 
