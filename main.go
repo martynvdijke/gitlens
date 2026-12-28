@@ -23,6 +23,7 @@ import (
 	"gitlens/ent/repository"
 	"gitlens/ent/user"
 	"gitlens/internal/account"
+	"gitlens/internal/audit"
 	"gitlens/internal/auth"
 	"gitlens/internal/config"
 	"gitlens/internal/demo"
@@ -478,7 +479,7 @@ func main() {
 	r.GET("/api/auth/oidc/status", auth.StatusHandler)
 	r.GET("/api/auth/oidc/login", auth.LoginHandler(client))
 	r.GET("/api/auth/oidc/callback", auth.CallbackHandler(client, mobileAuthStore))
-	r.GET("/api/auth/oidc/logout", auth.LogoutHandler)
+	r.GET("/api/auth/oidc/logout", auth.LogoutHandler(client))
 	r.POST("/api/auth/mobile/exchange", auth.MobileExchangeHandler(client, mobileAuthStore))
 	r.GET("/auth/login", auth.LoginHandler(client))
 
@@ -565,7 +566,7 @@ func main() {
 	r.POST("/webhook/github-app", gitHubAppHandler.HandleInstallation)
 
 	authed := r.Group("/")
-	authed.Use(middleware.AuthOrToken(sessionStore, client), middleware.CSRF())
+	authed.Use(middleware.AuthOrToken(sessionStore, client), audit.Middleware(client), middleware.CSRF())
 	{
 		authed.GET("/dashboard", middleware.HTMXOnly(), dashHandler.ReposTab)
 		authed.GET("/dashboard/wall", middleware.HTMXOnly(), dashHandler.WallTab)
@@ -647,6 +648,7 @@ func main() {
 			admin.POST("/users/:id/toggle-admin", adminHandler.ToggleAdmin)
 			admin.GET("/repos", adminHandler.ListRepositories)
 			admin.DELETE("/repos/:id", adminHandler.RemoveRepository)
+			admin.GET("/audit", adminHandler.AuditPage)
 		}
 
 		// Admin-only JSON API.
@@ -654,12 +656,13 @@ func main() {
 		api.Use(middleware.AdminRequired(client))
 		{
 			api.GET("/settings", adminHandler.ListSettings)
+			api.GET("/audit", adminHandler.AuditList)
 		}
 
 		// Personal API token management — accepts session cookie OR bearer
 		// token (so existing tokens can bootstrap new ones).
 		apiTokens := r.Group("/api/tokens")
-		apiTokens.Use(middleware.SessionOrToken(sessionStore, client))
+		apiTokens.Use(middleware.SessionOrToken(sessionStore, client), audit.Middleware(client))
 		{
 			apiTokens.POST("", apiTokenHandler.Create)
 			apiTokens.GET("", apiTokenHandler.List)

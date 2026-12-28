@@ -20,6 +20,7 @@ import (
 
 	"gitlens/ent"
 	"gitlens/ent/user"
+	"gitlens/internal/audit"
 	"gitlens/internal/demo"
 )
 
@@ -118,8 +119,14 @@ func redirectMobileAuthError(c *gin.Context, code string) {
 	c.Abort()
 }
 
-func failOIDCCallback(c *gin.Context, status int, jsonErr, mobileErr string) {
+func failOIDCCallback(c *gin.Context, entClient *ent.Client, status int, jsonErr, mobileErr string) {
 	mobile := isMobileOIDC(c)
+	audit.Record(c, entClient, audit.Event{
+		ActorType: "anonymous", AuthMethod: "oidc", Action: "auth.login.failure",
+		EntityType: "user", Outcome: audit.OutcomeForStatus(status), HTTPStatus: status,
+		Summary:  "OIDC login failed: " + mobileErr,
+		Metadata: map[string]any{"provider": "oidc", "reason": mobileErr, "mobile": mobile},
+	})
 	clearOIDCCookies(c)
 	if mobile {
 		redirectMobileAuthError(c, mobileErr)
@@ -194,59 +201,59 @@ func CallbackHandler(entClient *ent.Client, mobileStores ...*MobileAuthStore) gi
 	return func(c *gin.Context) {
 		cfg := LoadConfig()
 		if !cfg.Valid() {
-			failOIDCCallback(c, http.StatusNotFound, "oidc disabled", "oidc_disabled")
+			failOIDCCallback(c, entClient, http.StatusNotFound, "oidc disabled", "oidc_disabled")
 			return
 		}
 		stateCookie, err1 := c.Cookie("oidc_state")
 		nonceCookie, err2 := c.Cookie("oidc_nonce")
 		verifier, err3 := c.Cookie("oidc_verifier")
 		if err1 != nil || err2 != nil || err3 != nil || stateCookie == "" || nonceCookie == "" || verifier == "" {
-			failOIDCCallback(c, http.StatusBadRequest, "invalid state", "invalid_state")
+			failOIDCCallback(c, entClient, http.StatusBadRequest, "invalid state", "invalid_state")
 			return
 		}
 		qState := c.Query("state")
 		if qState == "" || subtle.ConstantTimeCompare([]byte(qState), []byte(stateCookie)) != 1 {
-			failOIDCCallback(c, http.StatusBadRequest, "invalid state", "invalid_state")
+			failOIDCCallback(c, entClient, http.StatusBadRequest, "invalid state", "invalid_state")
 			return
 		}
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 15*time.Second)
 		defer cancel()
 		p, err := getProvider(ctx, cfg)
 		if err != nil {
-			failOIDCCallback(c, http.StatusBadGateway, "oidc discovery failed", "oidc_discovery_failed")
+			failOIDCCallback(c, entClient, http.StatusBadGateway, "oidc discovery failed", "oidc_discovery_failed")
 			return
 		}
 		code := c.Query("code")
 		if code == "" {
-			failOIDCCallback(c, http.StatusBadRequest, "missing code", "missing_code")
+			failOIDCCallback(c, entClient, http.StatusBadRequest, "missing code", "missing_code")
 			return
 		}
 		token, err := p.oauth.Exchange(ctx, code, oauth2.VerifierOption(verifier))
 		if err != nil {
-			failOIDCCallback(c, http.StatusUnauthorized, "code exchange failed", "code_exchange_failed")
+			failOIDCCallback(c, entClient, http.StatusUnauthorized, "code exchange failed", "code_exchange_failed")
 			return
 		}
 		raw, ok := token.Extra("id_token").(string)
 		if !ok || raw == "" {
-			failOIDCCallback(c, http.StatusUnauthorized, "no id_token", "no_id_token")
+			failOIDCCallback(c, entClient, http.StatusUnauthorized, "no id_token", "no_id_token")
 			return
 		}
 		idToken, err := p.verifier.Verify(ctx, raw)
 		if err != nil {
-			failOIDCCallback(c, http.StatusUnauthorized, "invalid id_token", "invalid_id_token")
+			failOIDCCallback(c, entClient, http.StatusUnauthorized, "invalid id_token", "invalid_id_token")
 			return
 		}
 		var claims oidcClaims
 		if err := idToken.Claims(&claims); err != nil {
-			failOIDCCallback(c, http.StatusUnauthorized, "invalid claims", "invalid_claims")
+			failOIDCCallback(c, entClient, http.StatusUnauthorized, "invalid claims", "invalid_claims")
 			return
 		}
 		if subtle.ConstantTimeCompare([]byte(claims.Nonce), []byte(nonceCookie)) != 1 {
-			failOIDCCallback(c, http.StatusUnauthorized, "invalid nonce", "invalid_nonce")
+			failOIDCCallback(c, entClient, http.StatusUnauthorized, "invalid nonce", "invalid_nonce")
 			return
 		}
 		if claims.Email == "" || !claims.EmailVerified {
-			failOIDCCallback(c, http.StatusForbidden, "verified email required", "verified_email_required")
+			failOIDCCallback(c, entClient, http.StatusForbidden, "verified email required", "verified_email_required")
 			return
 		}
 		claims.Email = strings.ToLower(strings.TrimSpace(claims.Email))
@@ -271,10 +278,22 @@ func CallbackHandler(entClient *ent.Client, mobileStores ...*MobileAuthStore) gi
 		sub := cfg.IssuerURL + "|" + claims.Sub
 		u, err := linkOrProvision(c.Request.Context(), entClient, sub, claims, groups, groupsPresent)
 		if err != nil {
-			failOIDCCallback(c, http.StatusInternalServerError, "user provisioning failed", "user_provisioning_failed")
+			failOIDCCallback(c, entClient, http.StatusInternalServerError, "user provisioning failed", "user_provisioning_failed")
 			return
 		}
+		role := "user"
+		actorType := "user"
+		if u.IsAdmin {
+			role = "admin"
+			actorType = "admin"
+		}
 		if isMobileOIDC(c) {
+			audit.Record(c, entClient, audit.Event{
+				ActorType: actorType, ActorID: itoa(int(u.ID)), ActorUsername: u.Login, ActorRole: role,
+				AuthMethod: "oidc", Action: "auth.login.success", EntityType: "user", EntityID: itoa(int(u.ID)),
+				Summary:  u.Login + " signed in with OIDC (mobile handoff)",
+				Metadata: map[string]any{"provider": "oidc", "mobile": true},
+			})
 			clearOIDCCookies(c)
 			if mobileStore == nil {
 				redirectMobileAuthError(c, "mobile_code_failed")
@@ -290,6 +309,12 @@ func CallbackHandler(entClient *ent.Client, mobileStores ...*MobileAuthStore) gi
 			c.Redirect(http.StatusFound, mobileAuthCallbackURL+"?code="+url.QueryEscape(code))
 			return
 		}
+		audit.Record(c, entClient, audit.Event{
+			ActorType: actorType, ActorID: itoa(int(u.ID)), ActorUsername: u.Login, ActorRole: role,
+			AuthMethod: "oidc", Action: "auth.login.success", EntityType: "user", EntityID: itoa(int(u.ID)),
+			Summary:  u.Login + " signed in with OIDC",
+			Metadata: map[string]any{"provider": "oidc", "mobile": false},
+		})
 		clearOIDCCookies(c)
 		SetSessionCookie(c, int64(u.ID))
 		clearLegacySessionCookie(c)
@@ -307,16 +332,33 @@ func MobileExchangeHandler(entClient *ent.Client, mobileStore *MobileAuthStore) 
 			Code string `json:"code" form:"code"`
 		}
 		if err := c.ShouldBind(&req); err != nil || strings.TrimSpace(req.Code) == "" {
+			audit.Record(c, entClient, audit.Event{
+				ActorType: "anonymous", AuthMethod: "oidc", Action: "auth.mobile.exchange",
+				Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+				Summary:  "mobile auth exchange failed: missing code",
+				Metadata: map[string]any{"reason": "missing_code"},
+			})
 			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_code"})
 			return
 		}
 		userID, err := mobileStore.ConsumeMobileAuthCode(req.Code)
 		if err != nil {
 			if errors.Is(err, ErrInvalidMobileAuthCode) {
+				audit.Record(c, entClient, audit.Event{
+					ActorType: "anonymous", AuthMethod: "oidc", Action: "auth.mobile.exchange",
+					Outcome: "denied", HTTPStatus: http.StatusBadRequest,
+					Summary:  "mobile auth exchange rejected: invalid or used code",
+					Metadata: map[string]any{"reason": "invalid_code"},
+				})
 				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid_code"})
 				return
 			}
 			log.Printf("Failed to consume mobile auth code: %v", err)
+			audit.Record(c, entClient, audit.Event{
+				AuthMethod: "oidc", Action: "auth.mobile.exchange", Outcome: "failure",
+				HTTPStatus: http.StatusInternalServerError, Summary: "mobile auth exchange failed",
+				Metadata: map[string]any{"reason": "consume_error"},
+			})
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error"})
 			return
 		}
@@ -324,8 +366,15 @@ func MobileExchangeHandler(entClient *ent.Client, mobileStore *MobileAuthStore) 
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "server_error"})
 			return
 		}
-		if _, err := entClient.User.Get(c.Request.Context(), int(userID)); err != nil {
+		u, err := entClient.User.Get(c.Request.Context(), int(userID))
+		if err != nil {
 			if ent.IsNotFound(err) {
+				audit.Record(c, entClient, audit.Event{
+					ActorType: "anonymous", ActorID: itoa(int(userID)), AuthMethod: "oidc",
+					Action: "auth.mobile.exchange", Outcome: "denied", HTTPStatus: http.StatusForbidden,
+					Summary:  "mobile auth exchange rejected: inactive user",
+					Metadata: map[string]any{"reason": "inactive_user"},
+				})
 				c.JSON(http.StatusForbidden, gin.H{"error": "inactive_user"})
 				return
 			}
@@ -335,22 +384,62 @@ func MobileExchangeHandler(entClient *ent.Client, mobileStore *MobileAuthStore) 
 		session, err := IssueSessionCookie(c, userID)
 		if err != nil {
 			log.Printf("Failed to issue mobile OIDC session: %v", err)
+			audit.Record(c, entClient, audit.Event{
+				ActorType: "user", ActorID: itoa(int(u.ID)), ActorUsername: u.Login, AuthMethod: "oidc",
+				Action: "auth.mobile.exchange", Outcome: "failure", HTTPStatus: http.StatusInternalServerError,
+				Summary: u.Login + " mobile auth exchange failed", Metadata: map[string]any{"reason": "session_error"},
+			})
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "session_error"})
 			return
 		}
+		role := "user"
+		if u.IsAdmin {
+			role = "admin"
+		}
+		audit.Record(c, entClient, audit.Event{
+			ActorType: "user", ActorID: itoa(int(u.ID)), ActorUsername: u.Login, ActorRole: role,
+			AuthMethod: "oidc", Action: "auth.mobile.exchange", EntityType: "user", EntityID: itoa(int(u.ID)),
+			Summary: u.Login + " exchanged mobile OIDC handoff code for a session",
+		})
 		c.JSON(http.StatusOK, gin.H{"session": session})
 	}
 }
 
-func LogoutHandler(c *gin.Context) {
-	ClearSessionCookie(c)
-	clearLegacySessionCookie(c)
-	cfg := LoadConfig()
-	if cfg.IssuerURL != "" {
-		c.Redirect(http.StatusFound, cfg.LogoutURL)
-		return
+func LogoutHandler(clients ...*ent.Client) gin.HandlerFunc {
+	var client *ent.Client
+	if len(clients) > 0 {
+		client = clients[0]
 	}
-	c.JSON(http.StatusOK, gin.H{"ok": true})
+	return func(c *gin.Context) {
+		var actor *ent.User
+		if client != nil {
+			if uid, ok := GetUserIDFromSession(c); ok {
+				actor, _ = client.User.Get(c.Request.Context(), int(uid))
+			}
+		}
+		ev := audit.Event{ActorType: "anonymous", AuthMethod: "oidc", Action: "auth.logout",
+			EntityType: "session", Summary: "User signed out of OIDC session"}
+		if actor != nil {
+			ev.ActorType = "user"
+			ev.ActorID = itoa(actor.ID)
+			ev.ActorUsername = actor.Login
+			ev.ActorRole = "user"
+			if actor.IsAdmin {
+				ev.ActorRole = "admin"
+			}
+			ev.EntityID = itoa(actor.ID)
+			ev.Summary = actor.Login + " signed out of OIDC session"
+		}
+		audit.Record(c, client, ev)
+		ClearSessionCookie(c)
+		clearLegacySessionCookie(c)
+		cfg := LoadConfig()
+		if cfg.IssuerURL != "" {
+			c.Redirect(http.StatusFound, cfg.LogoutURL)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+	}
 }
 
 func isAdminGroup(groups []string) bool {

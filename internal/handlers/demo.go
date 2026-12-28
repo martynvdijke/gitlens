@@ -2,9 +2,11 @@ package handlers
 
 import (
 	"net/http"
+	"strconv"
 
 	"gitlens/ent"
 	"gitlens/ent/user"
+	"gitlens/internal/audit"
 	"gitlens/internal/auth"
 	"gitlens/internal/config"
 	"gitlens/internal/demo"
@@ -41,6 +43,11 @@ func (h *DemoHandler) Login(c *gin.Context) {
 		c.Status(http.StatusInternalServerError)
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		ActorType: "guest", ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: "demo",
+		AuthMethod: "demo", Action: "auth.login.success", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+		Summary: "demo account signed in", Metadata: map[string]any{"provider": "demo"},
+	})
 	middleware.SetSessionCookie(c, sessionID)
 	c.Redirect(http.StatusFound, "/")
 }

@@ -5,6 +5,7 @@ package ent
 import (
 	"gitlens/ent/adminconfig"
 	"gitlens/ent/apitoken"
+	"gitlens/ent/auditlog"
 	"gitlens/ent/devicetoken"
 	"gitlens/ent/event"
 	"gitlens/ent/repository"
@@ -71,6 +72,28 @@ func init() {
 	apitokenDescCreatedAt := apitokenFields[3].Descriptor()
 	// apitoken.DefaultCreatedAt holds the default value on creation for the created_at field.
 	apitoken.DefaultCreatedAt = apitokenDescCreatedAt.Default.(func() time.Time)
+	auditlogFields := schema.AuditLog{}.Fields()
+	_ = auditlogFields
+	// auditlogDescCreatedAt is the schema descriptor for created_at field.
+	auditlogDescCreatedAt := auditlogFields[0].Descriptor()
+	// auditlog.DefaultCreatedAt holds the default value on creation for the created_at field.
+	auditlog.DefaultCreatedAt = auditlogDescCreatedAt.Default.(func() time.Time)
+	// auditlogDescActorType is the schema descriptor for actor_type field.
+	auditlogDescActorType := auditlogFields[1].Descriptor()
+	// auditlog.DefaultActorType holds the default value on creation for the actor_type field.
+	auditlog.DefaultActorType = auditlogDescActorType.Default.(string)
+	// auditlogDescAuthMethod is the schema descriptor for auth_method field.
+	auditlogDescAuthMethod := auditlogFields[5].Descriptor()
+	// auditlog.DefaultAuthMethod holds the default value on creation for the auth_method field.
+	auditlog.DefaultAuthMethod = auditlogDescAuthMethod.Default.(string)
+	// auditlogDescAction is the schema descriptor for action field.
+	auditlogDescAction := auditlogFields[8].Descriptor()
+	// auditlog.ActionValidator is a validator for the "action" field. It is called by the builders before save.
+	auditlog.ActionValidator = auditlogDescAction.Validators[0].(func(string) error)
+	// auditlogDescOutcome is the schema descriptor for outcome field.
+	auditlogDescOutcome := auditlogFields[13].Descriptor()
+	// auditlog.DefaultOutcome holds the default value on creation for the outcome field.
+	auditlog.DefaultOutcome = auditlogDescOutcome.Default.(string)
 	devicetokenFields := schema.DeviceToken{}.Fields()
 	_ = devicetokenFields
 	// devicetokenDescCreatedAt is the schema descriptor for created_at field.

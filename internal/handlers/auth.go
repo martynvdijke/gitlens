@@ -3,12 +3,15 @@ package handlers
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 
 	"gitlens/ent"
 	"gitlens/ent/user"
+	"gitlens/internal/audit"
 	"gitlens/internal/auth"
 	"gitlens/internal/demo"
 	"gitlens/internal/github"
@@ -78,6 +81,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 func (h *AuthHandler) Callback(c *gin.Context) {
 	code := c.Query("code")
 	if code == "" {
+		audit.Record(c, h.client, audit.Event{
+			ActorType: "anonymous", AuthMethod: "oauth", Action: "auth.login.failure",
+			EntityType: "user", Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+			Summary:  "GitHub login failed: missing authorization code",
+			Metadata: map[string]any{"provider": "github", "reason": "missing_code"},
+		})
 		c.HTML(http.StatusBadRequest, "index.html", gin.H{"Error": "Missing authorization code"})
 		return
 	}
@@ -85,6 +94,12 @@ func (h *AuthHandler) Callback(c *gin.Context) {
 	token, err := h.gh.GetAccessToken(code)
 	if err != nil {
 		log.Printf("OAuth token exchange error: %v", err)
+		audit.Record(c, h.client, audit.Event{
+			ActorType: "anonymous", AuthMethod: "oauth", Action: "auth.login.failure",
+			EntityType: "user", Outcome: "failure", HTTPStatus: http.StatusInternalServerError,
+			Summary:  "GitHub login failed: token exchange error",
+			Metadata: map[string]any{"provider": "github", "reason": "token_exchange_failed"},
+		})
 		c.HTML(http.StatusInternalServerError, "index.html", gin.H{"Error": "Failed to authenticate with GitHub"})
 		return
 	}
@@ -92,10 +107,18 @@ func (h *AuthHandler) Callback(c *gin.Context) {
 	ghUser, err := h.gh.GetUser(token)
 	if err != nil {
 		log.Printf("GitHub user fetch error: %v", err)
+		audit.Record(c, h.client, audit.Event{
+			ActorType: "anonymous", AuthMethod: "oauth", Action: "auth.login.failure",
+			EntityType: "user", Outcome: "failure", HTTPStatus: http.StatusInternalServerError,
+			Summary:  "GitHub login failed: user fetch error",
+			Metadata: map[string]any{"provider": "github", "reason": "user_fetch_failed"},
+		})
 		c.HTML(http.StatusInternalServerError, "index.html", gin.H{"Error": "Failed to fetch user from GitHub"})
 		return
 	}
 
+	createdUser := false
+	firstAdmin := false
 	u, err := h.client.User.Query().Where(user.GithubID(ghUser.ID)).Only(c.Request.Context())
 	if ent.IsNotFound(err) {
 		count, _ := h.client.User.Query().Where(user.GithubIDNEQ(demo.GithubID)).Count(c.Request.Context())
@@ -109,15 +132,24 @@ func (h *AuthHandler) Callback(c *gin.Context) {
 
 		if count == 0 {
 			create.SetIsAdmin(true)
+			firstAdmin = true
 			log.Printf("First user detected — promoting %s to admin", ghUser.Login)
 		}
 
 		u, err = create.Save(c.Request.Context())
 		if err != nil {
 			log.Printf("User create error: %v", err)
+			audit.Record(c, h.client, audit.Event{
+				ActorType: "anonymous", ActorUsername: ghUser.Login, AuthMethod: "oauth",
+				Action: "auth.login.failure", EntityType: "user", Outcome: "failure",
+				HTTPStatus: http.StatusInternalServerError,
+				Summary:    "GitHub login failed: could not create user " + ghUser.Login,
+				Metadata:   map[string]any{"provider": "github", "reason": "user_create_failed"},
+			})
 			c.HTML(http.StatusInternalServerError, "index.html", gin.H{"Error": "Failed to create user"})
 			return
 		}
+		createdUser = true
 	} else if err != nil {
 		log.Printf("User query error: %v", err)
 		c.HTML(http.StatusInternalServerError, "index.html", gin.H{"Error": "Database error"})
@@ -136,6 +168,18 @@ func (h *AuthHandler) Callback(c *gin.Context) {
 		}
 	}
 
+	role := "user"
+	actorType := "user"
+	if u.IsAdmin {
+		role = "admin"
+		actorType = "admin"
+	}
+	audit.Record(c, h.client, audit.Event{
+		ActorType: actorType, ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: role,
+		AuthMethod: "oauth", Action: "auth.login.success", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+		Summary:  fmt.Sprintf("%s signed in with GitHub", u.Login),
+		Metadata: map[string]any{"provider": "github", "created": createdUser, "first_admin": firstAdmin},
+	})
 	sessionID := h.store.Set(int64(u.ID))
 	middleware.SetSessionCookie(c, sessionID)
 	c.Redirect(http.StatusFound, "/")
@@ -143,9 +187,26 @@ func (h *AuthHandler) Callback(c *gin.Context) {
 
 func (h *AuthHandler) Logout(c *gin.Context) {
 	sessionID, _ := c.Cookie("gitlens_session")
+	var actor *ent.User
 	if sessionID != "" {
+		if uid, ok := h.store.Get(sessionID); ok {
+			actor, _ = h.client.User.Get(c.Request.Context(), int(uid))
+		}
 		h.store.Delete(sessionID)
 	}
+	ev := audit.Event{ActorType: "anonymous", AuthMethod: "session", Action: "auth.logout", EntityType: "session", Outcome: "success", Summary: "User signed out"}
+	if actor != nil {
+		ev.ActorType = "user"
+		ev.ActorID = strconv.Itoa(actor.ID)
+		ev.ActorUsername = actor.Login
+		ev.ActorRole = "user"
+		if actor.IsAdmin {
+			ev.ActorRole = "admin"
+		}
+		ev.EntityID = strconv.Itoa(actor.ID)
+		ev.Summary = actor.Login + " signed out"
+	}
+	audit.Record(c, h.client, ev)
 	middleware.ClearSessionCookie(c)
 	auth.ClearSessionCookie(c)
 	c.Redirect(http.StatusFound, "/")
@@ -205,12 +266,24 @@ func (h *AuthHandler) LoginForgejo(c *gin.Context) {
 func (h *AuthHandler) CallbackForgejo(c *gin.Context) {
 	p, ok := h.providers["forgejo"]
 	if !ok || p == nil {
+		audit.Record(c, h.client, audit.Event{
+			ActorType: "anonymous", AuthMethod: "oauth", Action: "auth.login.failure",
+			EntityType: "user", Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+			Summary:  "Forgejo login failed: provider not configured",
+			Metadata: map[string]any{"provider": "forgejo", "reason": "not_configured"},
+		})
 		c.HTML(http.StatusBadRequest, "index.html", gin.H{"Error": "Forgejo is not configured"})
 		return
 	}
 
 	code := c.Query("code")
 	if code == "" {
+		audit.Record(c, h.client, audit.Event{
+			ActorType: "anonymous", AuthMethod: "oauth", Action: "auth.login.failure",
+			EntityType: "user", Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+			Summary:  "Forgejo login failed: missing authorization code",
+			Metadata: map[string]any{"provider": "forgejo", "reason": "missing_code"},
+		})
 		c.HTML(http.StatusBadRequest, "index.html", gin.H{"Error": "Missing authorization code"})
 		return
 	}
@@ -221,6 +294,12 @@ func (h *AuthHandler) CallbackForgejo(c *gin.Context) {
 	clearOAuthStateCookie(c)
 
 	if cookieVal == "" || queryState == "" {
+		audit.Record(c, h.client, audit.Event{
+			ActorType: "anonymous", AuthMethod: "oauth", Action: "auth.login.failure",
+			EntityType: "user", Outcome: "denied", HTTPStatus: http.StatusBadRequest,
+			Summary:  "Forgejo login failed: OAuth state mismatch",
+			Metadata: map[string]any{"provider": "forgejo", "reason": "state_mismatch"},
+		})
 		c.HTML(http.StatusBadRequest, "index.html", gin.H{"Error": "OAuth state mismatch"})
 		return
 	}
@@ -234,6 +313,12 @@ func (h *AuthHandler) CallbackForgejo(c *gin.Context) {
 	}
 
 	if storedState != queryState {
+		audit.Record(c, h.client, audit.Event{
+			ActorType: "anonymous", AuthMethod: "oauth", Action: "auth.login.failure",
+			EntityType: "user", Outcome: "denied", HTTPStatus: http.StatusBadRequest,
+			Summary:  "Forgejo login failed: OAuth state mismatch",
+			Metadata: map[string]any{"provider": "forgejo", "reason": "state_mismatch"},
+		})
 		c.HTML(http.StatusBadRequest, "index.html", gin.H{"Error": "OAuth state mismatch"})
 		return
 	}
@@ -260,6 +345,12 @@ func (h *AuthHandler) CallbackForgejo(c *gin.Context) {
 	}
 	if err != nil {
 		log.Printf("Forgejo OAuth token exchange/identity error: %v", err)
+		audit.Record(c, h.client, audit.Event{
+			ActorType: "anonymous", AuthMethod: "oauth", Action: "auth.login.failure",
+			EntityType: "user", Outcome: "failure", HTTPStatus: http.StatusInternalServerError,
+			Summary:  "Forgejo login failed: token exchange or identity error",
+			Metadata: map[string]any{"provider": "forgejo", "reason": "token_exchange_failed"},
+		})
 		c.HTML(http.StatusInternalServerError, "index.html", gin.H{"Error": "Failed to authenticate with Forgejo"})
 		return
 	}
@@ -337,6 +428,18 @@ func (h *AuthHandler) CallbackForgejo(c *gin.Context) {
 		}
 	}
 
+	role := "user"
+	actorType := "user"
+	if u.IsAdmin {
+		role = "admin"
+		actorType = "admin"
+	}
+	audit.Record(c, h.client, audit.Event{
+		ActorType: actorType, ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: role,
+		AuthMethod: "oauth", Action: "auth.login.success", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+		Summary:  fmt.Sprintf("%s signed in with Forgejo", u.Login),
+		Metadata: map[string]any{"provider": "forgejo", "instance": forgejoURL},
+	})
 	sessionID := h.store.Set(int64(u.ID))
 	middleware.SetSessionCookie(c, sessionID)
 	c.Redirect(http.StatusFound, "/")

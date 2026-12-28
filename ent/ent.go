@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"gitlens/ent/adminconfig"
 	"gitlens/ent/apitoken"
+	"gitlens/ent/auditlog"
 	"gitlens/ent/commitactivity"
 	"gitlens/ent/devicetoken"
 	"gitlens/ent/event"
@@ -82,6 +83,7 @@ func checkColumn(t, c string) error {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			adminconfig.Table:    adminconfig.ValidColumn,
 			apitoken.Table:       apitoken.ValidColumn,
+			auditlog.Table:       auditlog.ValidColumn,
 			commitactivity.Table: commitactivity.ValidColumn,
 			devicetoken.Table:    devicetoken.ValidColumn,
 			event.Table:          event.ValidColumn,

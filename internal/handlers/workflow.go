@@ -14,6 +14,7 @@ import (
 	"gitlens/ent"
 	"gitlens/ent/repository"
 	"gitlens/ent/user"
+	"gitlens/internal/audit"
 	"gitlens/internal/github"
 	"gitlens/internal/middleware"
 	"gitlens/internal/provider"
@@ -176,6 +177,15 @@ func (h *DashboardHandler) RunWorkflow(c *gin.Context) {
 	}
 
 	results := h.dispatchWorkflow(ctx, u, ordered, workflowFile, req.Ref, inputs)
+	outcome := "success"
+	if results.Failed > 0 || results.Succeeded == 0 {
+		outcome = "failure"
+	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "workflow.dispatch", EntityType: "workflow", EntityID: workflowFile, Outcome: outcome,
+		Summary:  fmt.Sprintf("dispatched %s to %d repository(ies) (%d ok, %d failed, %d skipped)", workflowFile, len(ordered), results.Succeeded, results.Failed, results.Skipped),
+		Metadata: map[string]any{"workflow": workflowFile, "ref": req.Ref, "repo_ids": repoIDs, "succeeded": results.Succeeded, "failed": results.Failed, "skipped": results.Skipped},
+	})
 	writeWorkflowDispatchResults(c, results)
 }
 
@@ -211,6 +221,15 @@ func (h *DashboardHandler) RenovateAll(c *gin.Context) {
 	}
 
 	results := h.dispatchWorkflow(ctx, u, repos, "renovate.yml", "", nil)
+	outcome := "success"
+	if results.Failed > 0 || results.Succeeded == 0 {
+		outcome = "failure"
+	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "renovate.dispatch_all", EntityType: "workflow", EntityID: "renovate.yml", Outcome: outcome,
+		Summary:  fmt.Sprintf("dispatched renovate.yml to %d repository(ies) (%d ok, %d failed, %d skipped)", len(repos), results.Succeeded, results.Failed, results.Skipped),
+		Metadata: map[string]any{"repo_count": len(repos), "succeeded": results.Succeeded, "failed": results.Failed, "skipped": results.Skipped},
+	})
 	writeWorkflowDispatchResults(c, results)
 }
 

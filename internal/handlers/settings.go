@@ -15,6 +15,7 @@ import (
 	"gitlens/ent/apitoken"
 	"gitlens/ent/repository"
 	"gitlens/ent/user"
+	"gitlens/internal/audit"
 	"gitlens/internal/github"
 	mw "gitlens/internal/middleware"
 	"gitlens/internal/provider"
@@ -155,11 +156,23 @@ func (h *SettingsHandler) UpdateProviderTokens(c *gin.Context) {
 			instanceURL = os.Getenv("FORGEJO_DEFAULT_URL")
 		}
 		if instanceURL == "" {
+			audit.Record(c, h.client, audit.Event{
+				Action: "settings.tokens.update", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+				Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+				Summary:  "provider token update rejected: Forgejo instance URL required",
+				Metadata: map[string]any{"reason": "forgejo_url_required"},
+			})
 			c.String(http.StatusBadRequest, "Forgejo instance URL required")
 			return
 		}
 		parsed, err := url.ParseRequestURI(instanceURL)
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			audit.Record(c, h.client, audit.Event{
+				Action: "settings.tokens.update", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+				Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+				Summary:  "provider token update rejected: invalid Forgejo instance URL",
+				Metadata: map[string]any{"reason": "invalid_forgejo_url"},
+			})
 			c.String(http.StatusBadRequest, "Invalid Forgejo instance URL")
 			return
 		}
@@ -184,6 +197,15 @@ func (h *SettingsHandler) UpdateProviderTokens(c *gin.Context) {
 		}()
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "settings.tokens.update", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+		Summary: "updated provider tokens (github=" + strconv.FormatBool(githubToken != "") + ", forgejo=" + strconv.FormatBool(forgejoToken != "") + ")",
+		Metadata: map[string]any{
+			"github_token_updated":  githubToken != "",
+			"forgejo_token_updated": forgejoToken != "",
+			"forgejo_url":           forgejoURL,
+		},
+	})
 	c.Data(http.StatusOK, "text/html; charset=utf-8", []byte("Provider tokens saved"))
 }
 
@@ -202,6 +224,10 @@ func (h *SettingsHandler) ClearProviderToken(c *gin.Context) {
 			c.String(http.StatusInternalServerError, "Failed to clear GitHub token")
 			return
 		}
+		audit.Record(c, h.client, audit.Event{
+			Action: "settings.tokens.clear", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+			Summary: "cleared GitHub provider token", Metadata: map[string]any{"provider": "github"},
+		})
 		c.String(http.StatusOK, "GitHub token cleared")
 	case "forgejo":
 		if _, err := h.client.User.UpdateOneID(int(userID)).
@@ -216,8 +242,18 @@ func (h *SettingsHandler) ClearProviderToken(c *gin.Context) {
 			c.String(http.StatusInternalServerError, "Failed to clear Forgejo connection")
 			return
 		}
+		audit.Record(c, h.client, audit.Event{
+			Action: "settings.tokens.clear", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+			Summary: "cleared Forgejo connection", Metadata: map[string]any{"provider": "forgejo"},
+		})
 		c.String(http.StatusOK, "Forgejo connection cleared")
 	default:
+		audit.Record(c, h.client, audit.Event{
+			Action: "settings.tokens.clear", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+			Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+			Summary:  "provider token clear rejected: unknown provider",
+			Metadata: map[string]any{"provider": providerName},
+		})
 		c.String(http.StatusBadRequest, "Unknown provider")
 	}
 }
@@ -227,6 +263,12 @@ func (h *SettingsHandler) UpdateInterval(c *gin.Context) {
 	minutesStr := c.PostForm("interval")
 	minutes, err := strconv.Atoi(minutesStr)
 	if err != nil || minutes < 1 || minutes > 1440 {
+		audit.Record(c, h.client, audit.Event{
+			Action: "settings.interval.update", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+			Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+			Summary:  "sync interval update rejected: invalid value",
+			Metadata: map[string]any{"reason": "invalid_interval"},
+		})
 		c.String(http.StatusBadRequest, "Invalid interval (1-1440 minutes)")
 		return
 	}
@@ -240,6 +282,11 @@ func (h *SettingsHandler) UpdateInterval(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "settings.interval.update", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+		Summary:  "sync interval updated to " + strconv.Itoa(minutes) + " minutes",
+		Metadata: map[string]any{"interval_minutes": minutes},
+	})
 	c.String(http.StatusOK, "Sync interval updated to %d minutes", minutes)
 }
 
@@ -259,12 +306,22 @@ func (h *SettingsHandler) UpdateUmami(c *gin.Context) {
 			c.String(http.StatusInternalServerError, "Failed to clear Umami configuration")
 			return
 		}
+		audit.Record(c, h.client, audit.Event{
+			Action: "settings.umami.update", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+			Summary: "cleared Umami analytics configuration", Metadata: map[string]any{"enabled": false},
+		})
 		c.String(http.StatusOK, "Umami analytics configuration cleared")
 		return
 	}
 
 	// Partial input is not allowed
 	if umamiURL == "" || umamiSiteID == "" {
+		audit.Record(c, h.client, audit.Event{
+			Action: "settings.umami.update", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+			Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+			Summary:  "Umami configuration update rejected: partial input",
+			Metadata: map[string]any{"reason": "partial_input"},
+		})
 		c.String(http.StatusBadRequest, "Both Umami URL and Site ID are required to enable analytics")
 		return
 	}
@@ -279,6 +336,11 @@ func (h *SettingsHandler) UpdateUmami(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "settings.umami.update", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+		Summary:  "updated Umami analytics configuration",
+		Metadata: map[string]any{"enabled": true, "umami_url": umamiURL, "umami_site_id": umamiSiteID},
+	})
 	c.String(http.StatusOK, "Umami analytics configuration saved")
 }
 
@@ -339,6 +401,12 @@ func (h *SettingsHandler) SelectRepos(c *gin.Context) {
 
 	ids := c.PostFormArray("repo_ids")
 	if len(ids) == 0 {
+		audit.Record(c, h.client, audit.Event{
+			Action: "repos.select", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+			Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+			Summary:  "repository selection rejected: no repositories selected",
+			Metadata: map[string]any{"provider": "github", "reason": "empty_selection"},
+		})
 		c.String(http.StatusBadRequest, "No repositories selected")
 		return
 	}
@@ -421,6 +489,11 @@ func (h *SettingsHandler) SelectRepos(c *gin.Context) {
 		Order(ent.Desc(repository.FieldUpdatedAt)).
 		All(ctx)
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "repos.select", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+		Summary:  "selected " + strconv.Itoa(len(newIDs)) + " GitHub repositories",
+		Metadata: map[string]any{"provider": "github", "selected_count": len(newIDs), "new_repo_ids": newIDs, "requested_ids": ids},
+	})
 	c.HTML(http.StatusOK, "repos_tab", gin.H{
 		"User":       u,
 		"Repos":      repos,
@@ -454,10 +527,21 @@ func (h *SettingsHandler) RemoveRepo(c *gin.Context) {
 		return
 	}
 	if n == 0 {
+		audit.Record(c, h.client, audit.Event{
+			Action: "repository.remove", EntityType: "repository", EntityID: strconv.Itoa(repoID),
+			Outcome: "failure", HTTPStatus: http.StatusNotFound,
+			Summary:  "repository removal failed: not found or not owned",
+			Metadata: map[string]any{"reason": "not_found"},
+		})
 		c.String(http.StatusNotFound, "Repository not found")
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "repository.remove", EntityType: "repository", EntityID: strconv.Itoa(repoID),
+		Summary:  "removed tracked repository #" + strconv.Itoa(repoID),
+		Metadata: map[string]any{"repo_id": repoID},
+	})
 	c.Status(http.StatusOK)
 }
 
@@ -545,6 +629,11 @@ func (h *SettingsHandler) UpdateEinkMode(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "settings.eink.update", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+		Summary:  "e-ink mode " + map[bool]string{true: "enabled", false: "disabled"}[enabled],
+		Metadata: map[string]any{"enabled": enabled},
+	})
 	// Return HTML (not plain text) so HTMX executes the inline script,
 	// toggling the eink-mode class on <html> without a full page reload.
 	state := map[bool]string{true: "enabled", false: "disabled"}[enabled]
@@ -569,6 +658,10 @@ func (h *SettingsHandler) DisconnectForgejo(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "Failed to disconnect Forgejo")
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "settings.forgejo.disconnect", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+		Summary: "disconnected Forgejo account",
+	})
 	c.String(http.StatusOK, "Forgejo disconnected")
 }
 
@@ -636,6 +729,12 @@ func (h *SettingsHandler) SelectForgejoRepos(c *gin.Context) {
 
 	ids := c.PostFormArray("repo_ids")
 	if len(ids) == 0 {
+		audit.Record(c, h.client, audit.Event{
+			Action: "repos.select", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+			Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+			Summary:  "repository selection rejected: no repositories selected",
+			Metadata: map[string]any{"provider": "forgejo", "reason": "empty_selection"},
+		})
 		c.String(http.StatusBadRequest, "No repositories selected")
 		return
 	}
@@ -712,6 +811,11 @@ func (h *SettingsHandler) SelectForgejoRepos(c *gin.Context) {
 		Order(ent.Desc(repository.FieldUpdatedAt)).
 		All(ctx)
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "repos.select", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+		Summary:  "selected " + strconv.Itoa(len(newIDs)) + " Forgejo repositories",
+		Metadata: map[string]any{"provider": "forgejo", "selected_count": len(newIDs), "new_repo_ids": newIDs, "requested_ids": ids},
+	})
 	c.HTML(http.StatusOK, "repos_tab", gin.H{
 		"User":       u,
 		"Repos":      repos,
@@ -729,6 +833,12 @@ func (h *SettingsHandler) DismissForgejoWarning(c *gin.Context) {
 	userID := c.GetInt64("user_id")
 	fullName := c.PostForm("full_name")
 	if fullName == "" {
+		audit.Record(c, h.client, audit.Event{
+			Action: "settings.forgejo_warning.dismiss", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+			Outcome: "failure", HTTPStatus: http.StatusBadRequest,
+			Summary:  "Forgejo warning dismissal rejected: missing repo name",
+			Metadata: map[string]any{"reason": "missing_full_name"},
+		})
 		c.String(http.StatusBadRequest, "Missing full_name")
 		return
 	}
@@ -754,5 +864,10 @@ func (h *SettingsHandler) DismissForgejoWarning(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "Failed to dismiss warning")
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "settings.forgejo_warning.dismiss", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+		Summary:  "dismissed Forgejo warning for " + fullName,
+		Metadata: map[string]any{"full_name": fullName},
+	})
 	c.Status(http.StatusOK)
 }

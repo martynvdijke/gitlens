@@ -10,6 +10,7 @@ import (
 
 	"gitlens/ent"
 	"gitlens/ent/apitoken"
+	"gitlens/internal/audit"
 	"gitlens/internal/middleware"
 
 	"github.com/gin-gonic/gin"
@@ -56,6 +57,11 @@ func (h *ApiTokenHandler) Create(c *gin.Context) {
 		}
 	}
 	if len(name) < 1 || len(name) > 100 {
+		audit.Record(c, h.client, audit.Event{
+			Action: "auth.token.create", EntityType: "api_token", Outcome: "failure",
+			HTTPStatus: http.StatusBadRequest, Summary: "API token creation rejected: invalid name",
+			Metadata: map[string]any{"reason": "invalid_name"},
+		})
 		c.String(http.StatusBadRequest, "token name must be 1-100 characters")
 		return
 	}
@@ -78,6 +84,11 @@ func (h *ApiTokenHandler) Create(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "auth.token.create", EntityType: "api_token", EntityID: strconv.Itoa(tok.ID),
+		Summary:  "created API token #" + strconv.Itoa(tok.ID) + " (" + tok.Name + ")",
+		Metadata: map[string]any{"token_id": tok.ID, "name": tok.Name},
+	})
 	if isHXRequest(c) {
 		c.HTML(http.StatusOK, "token_created", gin.H{"Secret": plain, "Name": tok.Name})
 		return
@@ -139,6 +150,12 @@ func (h *ApiTokenHandler) Revoke(c *gin.Context) {
 	userID := int(c.GetInt64("user_id"))
 	tok, ok := h.loadOwned(c, userID)
 	if !ok {
+		audit.Record(c, h.client, audit.Event{
+			Action: "auth.token.revoke", EntityType: "api_token", EntityID: c.Param("id"),
+			Outcome: "denied", HTTPStatus: http.StatusNotFound,
+			Summary:  "API token revoke denied: token not found or not owned",
+			Metadata: map[string]any{"reason": "not_found"},
+		})
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
@@ -152,6 +169,11 @@ func (h *ApiTokenHandler) Revoke(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "auth.token.revoke", EntityType: "api_token", EntityID: strconv.Itoa(tok.ID),
+		Summary:  "revoked API token #" + strconv.Itoa(tok.ID) + " (" + tok.Name + ")",
+		Metadata: map[string]any{"token_id": tok.ID, "name": tok.Name},
+	})
 	if isHXRequest(c) {
 		tokens, _ := h.listOwn(c, userID)
 		c.HTML(http.StatusOK, "tokens_list", gin.H{"ApiTokens": tokens})
@@ -166,6 +188,12 @@ func (h *ApiTokenHandler) Rotate(c *gin.Context) {
 	userID := int(c.GetInt64("user_id"))
 	tok, ok := h.loadOwned(c, userID)
 	if !ok {
+		audit.Record(c, h.client, audit.Event{
+			Action: "auth.token.rotate", EntityType: "api_token", EntityID: c.Param("id"),
+			Outcome: "denied", HTTPStatus: http.StatusNotFound,
+			Summary:  "API token rotation denied: token not found or not owned",
+			Metadata: map[string]any{"reason": "not_found"},
+		})
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
@@ -209,6 +237,11 @@ func (h *ApiTokenHandler) Rotate(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "auth.token.rotate", EntityType: "api_token", EntityID: strconv.Itoa(created.ID),
+		Summary:  "rotated API token #" + strconv.Itoa(tok.ID) + " into #" + strconv.Itoa(created.ID) + " (" + created.Name + ")",
+		Metadata: map[string]any{"old_token_id": tok.ID, "new_token_id": created.ID, "name": created.Name},
+	})
 	if isHXRequest(c) {
 		c.HTML(http.StatusOK, "token_created", gin.H{"Secret": plain, "Name": created.Name})
 		return

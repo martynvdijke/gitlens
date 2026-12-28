@@ -5,10 +5,12 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"gitlens/ent"
 	"gitlens/internal/account"
+	"gitlens/internal/audit"
 	"gitlens/internal/auth"
 	"gitlens/internal/config"
 	"gitlens/internal/demo"
@@ -78,6 +80,13 @@ func (h *AccountHandler) DeleteSelf(c *gin.Context) {
 		return
 	}
 	if !account.ConfirmMatches(u.Login, typedConfirmation(c)) {
+		audit.Record(c, h.client, audit.Event{
+			ActorType: actorTypeForUser(u), ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: roleForUser(u),
+			Action: "account.delete", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+			Outcome: "denied", HTTPStatus: http.StatusBadRequest,
+			Summary:  u.Login + " account deletion rejected: confirmation mismatch",
+			Metadata: map[string]any{"reason": "confirmation_mismatch"},
+		})
 		c.JSON(http.StatusBadRequest, gin.H{"error": "confirmation does not match your login"})
 		return
 	}
@@ -85,6 +94,12 @@ func (h *AccountHandler) DeleteSelf(c *gin.Context) {
 		h.deleteError(c, err)
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		ActorType: actorTypeForUser(u), ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: roleForUser(u),
+		Action: "account.delete", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+		Summary:  u.Login + " deleted their account",
+		Metadata: map[string]any{"login": u.Login, "provider": "settings"},
+	})
 	h.restoreDemo(c, u.GithubID == demo.GithubID)
 	h.clearCookies(c)
 	if middleware.WantsJSON(c) {
@@ -104,6 +119,13 @@ func (h *AccountHandler) DeleteAPI(c *gin.Context) {
 		return
 	}
 	if !account.ConfirmMatches(u.Login, typedConfirmation(c)) {
+		audit.Record(c, h.client, audit.Event{
+			ActorType: actorTypeForUser(u), ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: roleForUser(u),
+			Action: "account.delete", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+			Outcome: "denied", HTTPStatus: http.StatusBadRequest,
+			Summary:  u.Login + " account deletion rejected: confirmation mismatch",
+			Metadata: map[string]any{"reason": "confirmation_mismatch", "provider": "api"},
+		})
 		c.JSON(http.StatusBadRequest, gin.H{"error": "confirmation does not match your login"})
 		return
 	}
@@ -111,12 +133,35 @@ func (h *AccountHandler) DeleteAPI(c *gin.Context) {
 		h.deleteError(c, err)
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		ActorType: actorTypeForUser(u), ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: roleForUser(u),
+		Action: "account.delete", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+		Summary:  u.Login + " deleted their account",
+		Metadata: map[string]any{"login": u.Login, "provider": "api"},
+	})
 	h.restoreDemo(c, u.GithubID == demo.GithubID)
 	h.clearCookies(c)
 	c.Status(http.StatusNoContent)
 }
 
 func (h *AccountHandler) deleteError(c *gin.Context, err error) {
+	outcome := "failure"
+	reason := "delete_error"
+	switch {
+	case errors.Is(err, account.ErrLastAdmin):
+		outcome = "denied"
+		reason = "last_admin"
+	case errors.Is(err, account.ErrNotFound):
+		reason = "not_found"
+	case errors.Is(err, account.ErrInvalid):
+		reason = "invalid"
+	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "account.delete", EntityType: "user", EntityID: c.GetString("user_id"),
+		Outcome: outcome, HTTPStatus: http.StatusConflict,
+		Summary:  "account deletion failed: " + reason,
+		Metadata: map[string]any{"reason": reason},
+	})
 	switch {
 	case errors.Is(err, account.ErrLastAdmin):
 		c.JSON(http.StatusConflict, gin.H{"error": "the last admin cannot delete their account; promote another user first"})
@@ -146,6 +191,24 @@ func (h *AccountHandler) Export(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "could not export account data"})
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "account.export", EntityType: "user", EntityID: strconv.FormatInt(c.GetInt64("user_id"), 10),
+		Summary: "exported own account data",
+	})
 	c.Header("Content-Disposition", `attachment; filename="gitlens-export.json"`)
 	c.Data(http.StatusOK, "application/json; charset=utf-8", raw)
+}
+
+func actorTypeForUser(u *ent.User) string {
+	if u != nil && u.IsAdmin {
+		return "admin"
+	}
+	return "user"
+}
+
+func roleForUser(u *ent.User) string {
+	if u != nil && u.IsAdmin {
+		return "admin"
+	}
+	return "user"
 }

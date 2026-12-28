@@ -19,6 +19,7 @@ import (
 	"gitlens/ent/event"
 	"gitlens/ent/repository"
 	"gitlens/ent/user"
+	"gitlens/internal/audit"
 	"gitlens/internal/auth"
 	"gitlens/internal/github"
 	mw "gitlens/internal/middleware"
@@ -407,6 +408,11 @@ func (h *DashboardHandler) SyncRepo(c *gin.Context) {
 	}
 
 	r = h.syncer.SyncOne(ctx, r)
+	audit.Record(c, h.client, audit.Event{
+		Action: "repository.sync", EntityType: "repository", EntityID: strconv.Itoa(r.ID),
+		Summary:  "synced repository " + r.FullName,
+		Metadata: map[string]any{"repo_id": r.ID, "full_name": r.FullName, "provider": r.Provider},
+	})
 	if mw.WantsJSON(c) {
 		c.JSON(http.StatusOK, gin.H{"ok": true, "repository": toRepoJSON(r)})
 		return
@@ -521,6 +527,11 @@ func (h *DashboardHandler) ImportAllRepos(c *gin.Context) {
 		}
 	}()
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "repository.import_all", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+		Summary:  "imported " + strconv.Itoa(len(newIDs)) + " GitHub repositories",
+		Metadata: map[string]any{"imported_count": len(newIDs), "repo_ids": newIDs},
+	})
 	repos, _ := h.client.Repository.Query().
 		Where(repository.HasUserWith(user.ID(u.ID))).
 		Order(ent.Desc(repository.FieldUpdatedAt)).
@@ -1057,6 +1068,12 @@ func (h *DashboardHandler) MergeSinglePR(c *gin.Context) {
 	merged, msg, err := p.MergePullRequest(ctx, token, r.Owner, r.Name, req.PRNumber)
 	if err != nil {
 		log.Printf("Error merging PR #%d for %s: %v", req.PRNumber, r.FullName, err)
+		audit.Record(c, h.client, audit.Event{
+			Action: "pr.merge", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, req.PRNumber),
+			Outcome: "failure", HTTPStatus: http.StatusBadGateway,
+			Summary:  fmt.Sprintf("failed to merge PR #%d in %s", req.PRNumber, r.FullName),
+			Metadata: map[string]any{"repo": r.FullName, "repo_id": r.ID, "pr_number": req.PRNumber, "error": friendlyMergeError(err)},
+		})
 		if mw.WantsJSON(c) {
 			c.JSON(http.StatusOK, gin.H{"ok": false, "message": fmt.Sprintf("Failed to merge #%d", req.PRNumber), "details": friendlyMergeError(err)})
 			return
@@ -1065,6 +1082,11 @@ func (h *DashboardHandler) MergeSinglePR(c *gin.Context) {
 		return
 	}
 	if !merged {
+		audit.Record(c, h.client, audit.Event{
+			Action: "pr.merge", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, req.PRNumber),
+			Outcome: "failure", Summary: fmt.Sprintf("merge not completed for PR #%d in %s", req.PRNumber, r.FullName),
+			Metadata: map[string]any{"repo": r.FullName, "pr_number": req.PRNumber, "details": msg},
+		})
 		if mw.WantsJSON(c) {
 			c.JSON(http.StatusOK, gin.H{"ok": false, "message": fmt.Sprintf("Merge failed for #%d", req.PRNumber), "details": msg})
 			return
@@ -1073,6 +1095,11 @@ func (h *DashboardHandler) MergeSinglePR(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "pr.merge", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, req.PRNumber),
+		Summary:  fmt.Sprintf("merged PR #%d in %s", req.PRNumber, r.FullName),
+		Metadata: map[string]any{"repo": r.FullName, "repo_id": r.ID, "pr_number": req.PRNumber},
+	})
 	// Respond immediately; refresh repo state in the background.
 	h.syncer.SyncOneBackground(r)
 	if mw.WantsJSON(c) {
@@ -1236,6 +1263,12 @@ func (h *DashboardHandler) CloseSinglePR(c *gin.Context) {
 	p, token := h.syncer.ProviderFor(u, r)
 	if err := p.ClosePullRequest(ctx, token, r.Owner, r.Name, req.PRNumber); err != nil {
 		log.Printf("Error closing PR #%d for %s: %v", req.PRNumber, r.FullName, err)
+		audit.Record(c, h.client, audit.Event{
+			Action: "pr.close", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, req.PRNumber),
+			Outcome: "failure", HTTPStatus: http.StatusBadGateway,
+			Summary:  fmt.Sprintf("failed to close PR #%d in %s", req.PRNumber, r.FullName),
+			Metadata: map[string]any{"repo": r.FullName, "repo_id": r.ID, "pr_number": req.PRNumber, "error": friendlyMergeError(err)},
+		})
 		if mw.WantsJSON(c) {
 			c.JSON(http.StatusOK, gin.H{"ok": false, "message": fmt.Sprintf("Failed to close #%d", req.PRNumber), "details": friendlyMergeError(err)})
 			return
@@ -1244,6 +1277,11 @@ func (h *DashboardHandler) CloseSinglePR(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "pr.close", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, req.PRNumber),
+		Summary:  fmt.Sprintf("closed PR #%d in %s", req.PRNumber, r.FullName),
+		Metadata: map[string]any{"repo": r.FullName, "repo_id": r.ID, "pr_number": req.PRNumber},
+	})
 	// Respond immediately; refresh repo state in the background.
 	h.syncer.SyncOneBackground(r)
 	if mw.WantsJSON(c) {
@@ -1322,6 +1360,11 @@ func (h *DashboardHandler) RerunPRBuilds(c *gin.Context) {
 		return
 	}
 	if count == 0 {
+		audit.Record(c, h.client, audit.Event{
+			Action: "pr.rerun", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, req.PRNumber),
+			Outcome: "failure", Summary: fmt.Sprintf("no failed builds to re-run for PR #%d in %s", req.PRNumber, r.FullName),
+			Metadata: map[string]any{"repo": r.FullName, "pr_number": req.PRNumber, "count": 0},
+		})
 		if mw.WantsJSON(c) {
 			c.JSON(http.StatusOK, gin.H{"ok": false, "message": fmt.Sprintf("No failed builds for #%d", req.PRNumber), "details": "No completed runs with a failing conclusion match this PR's head commit."})
 			return
@@ -1332,6 +1375,11 @@ func (h *DashboardHandler) RerunPRBuilds(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "pr.rerun", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, req.PRNumber),
+		Summary:  fmt.Sprintf("re-queued %d failed build(s) for PR #%d in %s", count, req.PRNumber, r.FullName),
+		Metadata: map[string]any{"repo": r.FullName, "repo_id": r.ID, "pr_number": req.PRNumber, "count": count},
+	})
 	// Respond immediately; refresh repo state in the background.
 	h.syncer.SyncOneBackground(r)
 	if mw.WantsJSON(c) {
@@ -1675,6 +1723,12 @@ func (h *DashboardHandler) MergePR(c *gin.Context) {
 	merged, msg, err := p.MergePullRequest(ctx, token, r.Owner, r.Name, prNumber)
 	if err != nil {
 		log.Printf("Error merging PR #%d for %s: %v", prNumber, r.FullName, err)
+		audit.Record(c, h.client, audit.Event{
+			Action: "pr.merge", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, prNumber),
+			Outcome: "failure", HTTPStatus: http.StatusBadGateway,
+			Summary:  fmt.Sprintf("failed to merge PR #%d in %s", prNumber, r.FullName),
+			Metadata: map[string]any{"repo": r.FullName, "repo_id": r.ID, "pr_number": prNumber, "error": friendlyMergeError(err)},
+		})
 		c.HTML(http.StatusOK, "repo_card_with_toast", gin.H{
 			"Repo":         r,
 			"ToastType":    "danger",
@@ -1684,6 +1738,11 @@ func (h *DashboardHandler) MergePR(c *gin.Context) {
 		return
 	}
 	if !merged {
+		audit.Record(c, h.client, audit.Event{
+			Action: "pr.merge", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, prNumber),
+			Outcome: "failure", Summary: fmt.Sprintf("merge not completed for PR #%d in %s", prNumber, r.FullName),
+			Metadata: map[string]any{"repo": r.FullName, "pr_number": prNumber, "details": msg},
+		})
 		c.HTML(http.StatusOK, "repo_card_with_toast", gin.H{
 			"Repo":         r,
 			"ToastType":    "warning",
@@ -1693,6 +1752,11 @@ func (h *DashboardHandler) MergePR(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "pr.merge", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, prNumber),
+		Summary:  fmt.Sprintf("merged PR #%d in %s", prNumber, r.FullName),
+		Metadata: map[string]any{"repo": r.FullName, "repo_id": r.ID, "pr_number": prNumber},
+	})
 	h.syncer.SyncOneBackground(r)
 	c.HTML(http.StatusOK, "repo_card_with_toast", gin.H{
 		"Repo":         r,
@@ -1801,6 +1865,12 @@ func (h *DashboardHandler) ClosePR(c *gin.Context) {
 	p, token := h.syncer.ProviderFor(u, r)
 	if err := p.ClosePullRequest(ctx, token, r.Owner, r.Name, prNumber); err != nil {
 		log.Printf("Error closing PR #%d for %s: %v", prNumber, r.FullName, err)
+		audit.Record(c, h.client, audit.Event{
+			Action: "pr.close", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, prNumber),
+			Outcome: "failure", HTTPStatus: http.StatusBadGateway,
+			Summary:  fmt.Sprintf("failed to close PR #%d in %s", prNumber, r.FullName),
+			Metadata: map[string]any{"repo": r.FullName, "repo_id": r.ID, "pr_number": prNumber, "error": friendlyMergeError(err)},
+		})
 		c.HTML(http.StatusOK, "repo_card_with_toast", gin.H{
 			"Repo":         r,
 			"ToastType":    "danger",
@@ -1810,6 +1880,11 @@ func (h *DashboardHandler) ClosePR(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "pr.close", EntityType: "pull_request", EntityID: fmt.Sprintf("%d:%d", r.ID, prNumber),
+		Summary:  fmt.Sprintf("closed PR #%d in %s", prNumber, r.FullName),
+		Metadata: map[string]any{"repo": r.FullName, "repo_id": r.ID, "pr_number": prNumber},
+	})
 	h.syncer.SyncOneBackground(r)
 	c.HTML(http.StatusOK, "repo_card_with_toast", gin.H{
 		"Repo":         r,
@@ -1920,6 +1995,11 @@ func (h *DashboardHandler) RenovateRebaseAll(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "renovate.rebase_all", EntityType: "repository", EntityID: strconv.Itoa(r.ID),
+		Summary:  "triggered Renovate rebase-all for " + r.FullName,
+		Metadata: map[string]any{"repo": r.FullName, "repo_id": r.ID},
+	})
 	if mw.WantsJSON(c) {
 		c.JSON(http.StatusOK, gin.H{"ok": true, "message": fmt.Sprintf("Renovate rebase-all triggered successfully for %s!", r.FullName)})
 		return
