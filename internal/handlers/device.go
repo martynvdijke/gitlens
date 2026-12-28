@@ -12,11 +12,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"gitlens/ent"
+	"gitlens/internal/audit"
 	"gitlens/internal/auth"
 	"gitlens/internal/middleware"
 
@@ -208,15 +210,30 @@ func (h *DeviceHandler) Start(c *gin.Context) {
 		deviceName = defaultDeviceName(c)
 	}
 	if h.store == nil {
+		audit.Record(c, h.client, audit.Event{
+			Action: "auth.device.start", EntityType: "device", Outcome: "failure",
+			HTTPStatus: http.StatusServiceUnavailable, Summary: "device pairing start failed: unavailable",
+			Metadata: map[string]any{"reason": "store_unavailable"},
+		})
 		deviceJSONError(c, http.StatusServiceUnavailable, "server_error", "Device pairing is unavailable.", 0)
 		return
 	}
 	start, err := h.store.Start(c.Request.Context(), ip, deviceName, deviceBaseURL(c))
 	if err != nil {
 		log.Printf("device auth: start failed: %v", err)
+		audit.Record(c, h.client, audit.Event{
+			Action: "auth.device.start", EntityType: "device", Outcome: "failure",
+			HTTPStatus: http.StatusInternalServerError, Summary: "device pairing start failed",
+			Metadata: map[string]any{"reason": "store_error"},
+		})
 		deviceJSONError(c, http.StatusInternalServerError, "server_error", "Could not start device pairing.", 0)
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		ActorType: "device", AuthMethod: "device", Action: "auth.device.start",
+		EntityType: "device", Summary: "device pairing started for " + deviceName,
+		Metadata: map[string]any{"device_name": deviceName},
+	})
 	deviceNoStore(c)
 	c.JSON(http.StatusOK, start)
 }
@@ -315,11 +332,12 @@ func (h *DeviceHandler) mintToken(c *gin.Context, userID int64, deviceName strin
 	if strings.TrimSpace(name) == "Paired:" {
 		name = "Paired: device"
 	}
-	if _, err := h.client.ApiToken.Create().
+	created, err := h.client.ApiToken.Create().
 		SetUserID(int(u.ID)).
 		SetName(name).
 		SetTokenHash(hash).
-		Save(c.Request.Context()); err != nil {
+		Save(c.Request.Context())
+	if err != nil {
 		log.Printf("device auth: create api token: %v", err)
 		deviceJSONError(c, http.StatusInternalServerError, "server_error", "Could not complete device sign-in.", 0)
 		return
@@ -328,6 +346,13 @@ func (h *DeviceHandler) mintToken(c *gin.Context, userID int64, deviceName strin
 	if u.IsAdmin {
 		role = "admin"
 	}
+	audit.Record(c, h.client, audit.Event{
+		ActorType: "user", ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: role,
+		AuthMethod: "device", Action: "auth.device.token.mint", EntityType: "api_token",
+		EntityID: strconv.Itoa(created.ID),
+		Summary:  fmt.Sprintf("device %q completed pairing as %s (token #%d)", deviceName, u.Login, created.ID),
+		Metadata: map[string]any{"token_id": created.ID, "token_name": name, "device_name": deviceName, "user_id": u.ID},
+	})
 	deviceNoStore(c)
 	c.JSON(http.StatusOK, gin.H{
 		"token":      plain,
@@ -512,6 +537,11 @@ func (h *DeviceHandler) Approve(c *gin.Context) {
 		return
 	}
 	if !validDeviceCSRF(c, c.PostForm("csrf_token")) {
+		audit.Record(c, h.client, audit.Event{
+			Action: "auth.device.approve", EntityType: "device", Outcome: "denied",
+			HTTPStatus: http.StatusForbidden, Summary: "device approval rejected: invalid CSRF token",
+			Metadata: map[string]any{"reason": "invalid_csrf"},
+		})
 		c.String(http.StatusForbidden, "invalid csrf token")
 		return
 	}
@@ -521,14 +551,27 @@ func (h *DeviceHandler) Approve(c *gin.Context) {
 		return
 	}
 	code := auth.NormalizeUserCode(c.PostForm("code"))
+	reqInfo, _ := h.store.LookupByUserCode(c.Request.Context(), code)
 	failKey := fmt.Sprintf("device-approve:%d:%s", u.ID, deviceIP(c))
 	if h.limiter.count(failKey, 15*time.Minute) >= 10 {
+		audit.Record(c, h.client, audit.Event{
+			ActorType: actorTypeForUser(u), ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: roleForUser(u),
+			Action: "auth.device.approve", EntityType: "device", Outcome: "denied",
+			HTTPStatus: http.StatusTooManyRequests, Summary: "device approval rate limited",
+			Metadata: map[string]any{"reason": "rate_limited"},
+		})
 		deviceNoStore(c)
 		c.String(http.StatusTooManyRequests, "too many failed approval attempts; try again later")
 		return
 	}
 	if err := h.store.Approve(c.Request.Context(), int64(u.ID), code); err != nil {
 		h.limiter.record(failKey)
+		audit.Record(c, h.client, audit.Event{
+			ActorType: actorTypeForUser(u), ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: roleForUser(u),
+			Action: "auth.device.approve", EntityType: "device", Outcome: "failure",
+			HTTPStatus: http.StatusBadRequest, Summary: u.Login + " device approval failed",
+			Metadata: map[string]any{"reason": "invalid_or_expired", "device_name": deviceNameOf(reqInfo)},
+		})
 		if errors.Is(err, auth.ErrDeviceCodeInvalid) || errors.Is(err, auth.ErrDeviceNotFound) {
 			data := h.pageData(c, code)
 			data.UserLogin = u.Login
@@ -544,6 +587,12 @@ func (h *DeviceHandler) Approve(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "could not approve sign-in")
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		ActorType: actorTypeForUser(u), ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: roleForUser(u),
+		AuthMethod: "session", Action: "auth.device.approve", EntityType: "device",
+		Summary:  u.Login + " approved device pairing for " + deviceNameOf(reqInfo),
+		Metadata: map[string]any{"device_name": deviceNameOf(reqInfo), "device_ip": deviceIPOf(reqInfo)},
+	})
 	next := "/auth/device"
 	if code != "" {
 		next += "?code=" + url.QueryEscape(code) + "&status=approved"
@@ -559,6 +608,11 @@ func (h *DeviceHandler) Deny(c *gin.Context) {
 		return
 	}
 	if !validDeviceCSRF(c, c.PostForm("csrf_token")) {
+		audit.Record(c, h.client, audit.Event{
+			Action: "auth.device.deny", EntityType: "device", Outcome: "denied",
+			HTTPStatus: http.StatusForbidden, Summary: "device denial rejected: invalid CSRF token",
+			Metadata: map[string]any{"reason": "invalid_csrf"},
+		})
 		c.String(http.StatusForbidden, "invalid csrf token")
 		return
 	}
@@ -568,7 +622,14 @@ func (h *DeviceHandler) Deny(c *gin.Context) {
 		return
 	}
 	code := auth.NormalizeUserCode(c.PostForm("code"))
+	reqInfo, _ := h.store.LookupByUserCode(c.Request.Context(), code)
 	if err := h.store.Deny(c.Request.Context(), code); err != nil {
+		audit.Record(c, h.client, audit.Event{
+			ActorType: actorTypeForUser(u), ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: roleForUser(u),
+			Action: "auth.device.deny", EntityType: "device", Outcome: "failure",
+			HTTPStatus: http.StatusBadRequest, Summary: u.Login + " device denial failed",
+			Metadata: map[string]any{"reason": "invalid_or_expired", "device_name": deviceNameOf(reqInfo)},
+		})
 		if errors.Is(err, auth.ErrDeviceCodeInvalid) || errors.Is(err, auth.ErrDeviceNotFound) {
 			data := h.pageData(c, code)
 			data.UserLogin = u.Login
@@ -584,9 +645,29 @@ func (h *DeviceHandler) Deny(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "could not deny sign-in")
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		ActorType: actorTypeForUser(u), ActorID: strconv.Itoa(u.ID), ActorUsername: u.Login, ActorRole: roleForUser(u),
+		AuthMethod: "session", Action: "auth.device.deny", EntityType: "device",
+		Summary:  u.Login + " denied device pairing for " + deviceNameOf(reqInfo),
+		Metadata: map[string]any{"device_name": deviceNameOf(reqInfo), "device_ip": deviceIPOf(reqInfo)},
+	})
 	next := "/auth/device"
 	if code != "" {
 		next += "?code=" + url.QueryEscape(code) + "&status=denied"
 	}
 	c.Redirect(http.StatusSeeOther, next)
+}
+
+func deviceNameOf(req *auth.DeviceRequest) string {
+	if req == nil || req.DeviceName == "" {
+		return "unknown device"
+	}
+	return req.DeviceName
+}
+
+func deviceIPOf(req *auth.DeviceRequest) string {
+	if req == nil {
+		return ""
+	}
+	return req.IP
 }

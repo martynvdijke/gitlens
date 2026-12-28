@@ -11,6 +11,7 @@ import (
 	"gitlens/ent/commitactivity"
 	"gitlens/ent/repository"
 	"gitlens/ent/user"
+	"gitlens/internal/audit"
 	appsync "gitlens/internal/sync"
 
 	"github.com/gin-gonic/gin"
@@ -299,6 +300,11 @@ func (h *YearOverviewHandler) Refresh(c *gin.Context) {
 			h.syncer.MaybeStartBackfill(r.ID)
 		}
 	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "year_overview.refresh", EntityType: "user", EntityID: strconv.FormatInt(userID, 10),
+		Summary:  "queued year overview backfill for " + strconv.Itoa(refreshed) + " repositories",
+		Metadata: map[string]any{"repos": refreshed, "repo_id": c.Query("repo_id")},
+	})
 	c.JSON(http.StatusOK, gin.H{"status": "pending", "repos": refreshed})
 }
 

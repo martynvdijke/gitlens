@@ -13,12 +13,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
 	"gitlens/ent"
 	"gitlens/ent/repository"
 	"gitlens/ent/user"
+	"gitlens/internal/audit"
 
 	"github.com/gin-gonic/gin"
 )
@@ -78,6 +80,12 @@ func (h *GitHubAppHandler) HandleInstallation(c *gin.Context) {
 		mac.Write(body)
 		expected := "sha256=" + hex.EncodeToString(mac.Sum(nil))
 		if !hmac.Equal([]byte(sig), []byte(expected)) {
+			audit.Record(c, h.client, audit.Event{
+				ActorType: "system", ActorUsername: "github-app", AuthMethod: "webhook",
+				Action: "webhook.github_app.rejected", EntityType: "installation", Outcome: "denied",
+				HTTPStatus: http.StatusUnauthorized, Summary: "GitHub App webhook rejected: invalid signature",
+				Metadata: map[string]any{"reason": "invalid_signature"},
+			})
 			c.String(http.StatusUnauthorized, "Invalid signature")
 			return
 		}
@@ -163,6 +171,12 @@ func (h *GitHubAppHandler) handleInstallCreated(c *gin.Context, payload *ghAppIn
 		configured++
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		ActorType: "system", ActorUsername: "github-app", AuthMethod: "webhook",
+		Action: "github_app.installation.created", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+		Summary:  fmt.Sprintf("GitHub App installation imported %d repository(ies) for %s", imported, u.Login),
+		Metadata: map[string]any{"account": accountLogin, "target_user_id": u.ID, "imported": imported, "webhooks_configured": configured, "webhook_errors": webhookErrors},
+	})
 	log.Printf("GitHub App installation: imported %d repos for user %s (webhooks configured: %d, errors: %d)", imported, accountLogin, configured, webhookErrors)
 	c.String(http.StatusOK, "Installation processed")
 }
@@ -196,6 +210,12 @@ func (h *GitHubAppHandler) handleInstallRemoved(c *gin.Context, payload *ghAppIn
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		ActorType: "system", ActorUsername: "github-app", AuthMethod: "webhook",
+		Action: "github_app.installation.removed", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+		Summary:  fmt.Sprintf("GitHub App uninstallation removed %d repository(ies) for %s", deleted, u.Login),
+		Metadata: map[string]any{"account": accountLogin, "target_user_id": u.ID, "removed": deleted},
+	})
 	log.Printf("GitHub App uninstallation: removed %d repos for user %s", deleted, accountLogin)
 	c.String(http.StatusOK, "Repos removed")
 }
@@ -232,6 +252,11 @@ func (h *GitHubAppHandler) SetupAutoWebhooks(c *gin.Context) {
 		configured++
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "webhooks.setup", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+		Summary:  fmt.Sprintf("configured GitHub webhooks on %d repository(ies) (%d errors)", configured, errors),
+		Metadata: map[string]any{"configured": configured, "errors": errors, "repo_count": len(repos)},
+	})
 	c.String(http.StatusOK, fmt.Sprintf("Webhooks configured: %d, errors: %d", configured, errors))
 }
 

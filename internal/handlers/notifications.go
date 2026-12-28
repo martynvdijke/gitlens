@@ -6,11 +6,13 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"gitlens/ent"
 	"gitlens/ent/devicetoken"
+	"gitlens/internal/audit"
 	"gitlens/internal/secrets"
 
 	"github.com/gin-gonic/gin"
@@ -145,6 +147,11 @@ func (h *NotificationHandler) UpdatePrefs(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to save preferences"})
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "notifications.prefs.update", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+		Summary:  "updated notification preferences for " + u.Login,
+		Metadata: map[string]any{"prefs": prefsFor(updated)},
+	})
 	c.JSON(http.StatusOK, prefsFor(updated))
 }
 
@@ -169,6 +176,11 @@ func (h *NotificationHandler) UpdatePrefsForm(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "Failed to save notification settings")
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "notifications.prefs.update", EntityType: "user", EntityID: strconv.Itoa(u.ID),
+		Summary:  "updated notification preferences for " + u.Login,
+		Metadata: map[string]any{"prefs": prefsFor(updated), "source": "settings_form"},
+	})
 	c.HTML(http.StatusOK, "notification_settings_status", gin.H{"User": updated, "Saved": true})
 }
 
@@ -264,6 +276,11 @@ func (h *NotificationHandler) RegisterDevice(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to register device"})
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "notifications.device.register", EntityType: "device_token", EntityID: strconv.FormatInt(int64(u.ID), 10),
+		Summary:  "registered " + req.Platform + " push device for " + u.Login,
+		Metadata: map[string]any{"platform": req.Platform, "user_id": u.ID},
+	})
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
@@ -295,6 +312,11 @@ func (h *NotificationHandler) UnregisterDevice(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to unregister device"})
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "notifications.device.unregister", EntityType: "device_token", EntityID: strconv.FormatInt(int64(u.ID), 10),
+		Summary:  "unregistered push device for " + u.Login,
+		Metadata: map[string]any{"user_id": u.ID},
+	})
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
@@ -382,6 +404,17 @@ func (h *AdminHandler) UpdateNotificationConfig(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "admin.notifications.update", EntityType: "admin_config", EntityID: "1",
+		Summary: "updated global notification and FCM settings",
+		Metadata: map[string]any{
+			"notifications_enabled": notificationsEnabled, "notify_release": notifyRelease,
+			"notify_pr_merge": notifyPRMerge, "notify_workflow_failure": notifyWorkflowFailure,
+			"fcm_project_id": projectID, "fcm_api_key_changed": apiKey != "",
+			"fcm_app_id": appID, "fcm_sender_id": senderID, "fcm_storage_bucket": storageBucket,
+			"service_account_changed": serviceAccount != "",
+		},
+	})
 	h.renderNotificationsForm(c)
 }
 
@@ -418,6 +451,10 @@ func (h *AdminHandler) TestNotificationFCM(c *gin.Context) {
 		})
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "admin.notifications.test", EntityType: "admin_config", EntityID: "1",
+		Summary: "sent FCM test notification",
+	})
 	c.HTML(http.StatusOK, "fcm_test_status", gin.H{
 		"OK":      true,
 		"Message": "Test notification sent to your registered Android device.",

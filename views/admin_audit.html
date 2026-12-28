@@ -1,0 +1,80 @@
+{{define "admin_audit.html"}}<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Audit Log · GitLens</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { padding: 1.5rem; }
+        table { font-size: .82rem; }
+        .meta { max-width: 360px; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, monospace; font-size: .75rem; }
+    </style>
+</head>
+<body>
+<div class="container-fluid">
+    <div class="d-flex align-items-center justify-content-between mb-3">
+        <h1 class="h4 mb-0">Audit Log <span class="text-secondary fs-6">({{.Total}} entries)</span></h1>
+        <a class="btn btn-sm btn-outline-secondary" href="/settings">Back to Settings</a>
+    </div>
+
+    <form method="get" action="/admin/audit" class="row g-2 mb-3">
+        <div class="col-auto"><input class="form-control form-control-sm" name="actor" placeholder="actor" value="{{.Filter.Actor}}"></div>
+        <div class="col-auto"><input class="form-control form-control-sm" name="action" placeholder="action" value="{{.Filter.Action}}"></div>
+        <div class="col-auto"><input class="form-control form-control-sm" name="entity_type" placeholder="entity type" value="{{.Filter.EntityType}}"></div>
+        <div class="col-auto"><input class="form-control form-control-sm" name="entity_id" placeholder="entity id" value="{{.Filter.EntityID}}"></div>
+        <div class="col-auto"><input class="form-control form-control-sm" name="ip" placeholder="ip" value="{{.Filter.IP}}"></div>
+        <div class="col-auto"><input class="form-control form-control-sm" name="status" placeholder="status" value="{{.Filter.Status}}"></div>
+        <div class="col-auto"><input class="form-control form-control-sm" name="from" placeholder="from YYYY-MM-DD" value="{{.Filter.From}}"></div>
+        <div class="col-auto"><input class="form-control form-control-sm" name="to" placeholder="to YYYY-MM-DD" value="{{.Filter.To}}"></div>
+        <div class="col-auto"><button class="btn btn-sm btn-primary" type="submit">Filter</button></div>
+    </form>
+
+    <div class="table-responsive">
+        <table class="table table-sm table-dark table-striped align-top">
+            <thead>
+            <tr>
+                <th>Time (UTC)</th>
+                <th>Actor</th>
+                <th>Auth</th>
+                <th>IP</th>
+                <th>Action</th>
+                <th>Entity</th>
+                <th>Summary</th>
+                <th>Status</th>
+                <th>Metadata</th>
+            </tr>
+            </thead>
+            <tbody>
+            {{range .Entries}}
+            <tr>
+                <td class="text-nowrap">{{.CreatedAt}}</td>
+                <td>
+                    {{if .ActorUsername}}{{.ActorUsername}}{{else if .ActorID}}{{.ActorID}}{{else}}<span class="text-secondary">—</span>{{end}}
+                    <div class="text-secondary">{{.ActorType}}{{if .ActorRole}} · {{.ActorRole}}{{end}}{{if .ActorID}} · #{{.ActorID}}{{end}}</div>
+                </td>
+                <td>{{.AuthMethod}}</td>
+                <td class="text-nowrap">{{.IP}}</td>
+                <td><code>{{.Action}}</code></td>
+                <td>{{if .EntityType}}{{.EntityType}}{{if .EntityID}} #{{.EntityID}}{{end}}{{end}}</td>
+                <td>{{.Summary}}</td>
+                <td>
+                    <span class="badge {{if eq .Outcome "success"}}bg-success{{else if eq .Outcome "denied"}}bg-warning text-dark{{else}}bg-danger{{end}}">{{.Outcome}}</span>
+                    {{if .HTTPStatus}}<span class="text-secondary">{{.HTTPStatus}}</span>{{end}}
+                </td>
+                <td class="meta">{{printf "%s" .Metadata}}</td>
+            </tr>
+            {{else}}
+            <tr><td colspan="9" class="text-center text-secondary py-4">No audit entries match these filters.</td></tr>
+            {{end}}
+            </tbody>
+        </table>
+    </div>
+
+    <div class="d-flex gap-2">
+        {{if gt .Filter.Offset 0}}<a class="btn btn-sm btn-outline-secondary" href="/admin/audit?offset={{.PrevOffset}}&limit={{.Filter.Limit}}">Previous</a>{{end}}
+        {{if .HasNext}}<a class="btn btn-sm btn-outline-secondary" href="/admin/audit?offset={{.NextOffset}}&limit={{.Filter.Limit}}">Next</a>{{end}}
+    </div>
+</div>
+</body>
+</html>{{end}}

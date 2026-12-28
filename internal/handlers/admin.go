@@ -13,6 +13,7 @@ import (
 	"gitlens/ent/event"
 	"gitlens/ent/metricsnapshot"
 	"gitlens/ent/repository"
+	"gitlens/internal/audit"
 	"gitlens/internal/demo"
 	"gitlens/internal/otel"
 	"gitlens/internal/secrets"
@@ -91,6 +92,14 @@ func (h *AdminHandler) UpdateOTEL(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "admin.otel.update", EntityType: "admin_config", EntityID: "1",
+		Summary: "updated OpenTelemetry export settings",
+		Metadata: map[string]any{
+			"otel_endpoint": endpoint, "traces_enabled": traces,
+			"metrics_enabled": metrics, "logs_enabled": logs, "log_severity": logSeverity,
+		},
+	})
 	// Reload OTEL providers with new config
 	if err := h.otelManager.Reload(ctx); err != nil {
 		log.Printf("admin: error reloading OTEL: %v", err)
@@ -128,6 +137,12 @@ func (h *AdminHandler) ToggleAdmin(c *gin.Context) {
 	}
 
 	if targetID == int(currentUserID) {
+		audit.Record(c, h.client, audit.Event{
+			Action: "admin.user.toggle_admin", EntityType: "user", EntityID: strconv.Itoa(targetID),
+			Outcome: "denied", HTTPStatus: http.StatusForbidden,
+			Summary:  "admin role toggle denied: cannot change own admin status",
+			Metadata: map[string]any{"reason": "self_demotion"},
+		})
 		c.String(http.StatusForbidden, "You cannot change your own admin status")
 		return
 	}
@@ -139,6 +154,12 @@ func (h *AdminHandler) ToggleAdmin(c *gin.Context) {
 	}
 
 	if u.GithubID == demo.GithubID {
+		audit.Record(c, h.client, audit.Event{
+			Action: "admin.user.toggle_admin", EntityType: "user", EntityID: strconv.Itoa(targetID),
+			Outcome: "denied", HTTPStatus: http.StatusForbidden,
+			Summary:  "admin role toggle denied: demo account cannot be admin",
+			Metadata: map[string]any{"reason": "demo_account", "target_username": u.Login},
+		})
 		c.String(http.StatusForbidden, "The shared demo account cannot be an administrator.")
 		return
 	}
@@ -152,6 +173,11 @@ func (h *AdminHandler) ToggleAdmin(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "admin.user.toggle_admin", EntityType: "user", EntityID: strconv.Itoa(targetID),
+		Summary:  "set admin=" + strconv.FormatBool(!u.IsAdmin) + " for " + u.Login,
+		Metadata: map[string]any{"target_user_id": targetID, "target_username": u.Login, "is_admin": !u.IsAdmin, "previous_is_admin": u.IsAdmin},
+	})
 	// Re-render user rows partial
 	h.renderUserRows(c)
 }
@@ -228,6 +254,11 @@ func (h *AdminHandler) RemoveRepository(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "admin.repository.remove", EntityType: "repository", EntityID: strconv.Itoa(repoID),
+		Summary:  "admin removed repository #" + strconv.Itoa(repoID) + " and derived data",
+		Metadata: map[string]any{"repo_id": repoID},
+	})
 	repos, err := h.client.Repository.Query().
 		WithUser().
 		Order(ent.Asc(repository.FieldFullName)).
@@ -356,6 +387,11 @@ func (h *AdminHandler) UpdateGotify(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "admin.gotify.update", EntityType: "admin_config", EntityID: "1",
+		Summary:  "updated Gotify notification settings (url=" + url + ")",
+		Metadata: map[string]any{"gotify_url": url, "token_changed": token != ""},
+	})
 	if h.gotifyReload != nil {
 		h.gotifyReload()
 	}
@@ -380,6 +416,10 @@ func (h *AdminHandler) TestGotify(c *gin.Context) {
 		c.String(http.StatusBadGateway, "Gotify test notification failed. Check the URL and token.")
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "admin.gotify.test", EntityType: "admin_config", EntityID: "1",
+		Summary: "sent Gotify test notification",
+	})
 	c.String(http.StatusOK, "Test notification sent successfully.")
 }
 
@@ -436,6 +476,11 @@ func (h *AdminHandler) UpdateTelegram(c *gin.Context) {
 		return
 	}
 
+	audit.Record(c, h.client, audit.Event{
+		Action: "admin.telegram.update", EntityType: "admin_config", EntityID: "1",
+		Summary:  "updated Telegram notification settings (chat=" + chatID + ")",
+		Metadata: map[string]any{"telegram_chat_id": chatID, "token_changed": token != ""},
+	})
 	if h.telegramReload != nil {
 		h.telegramReload()
 	}
@@ -460,6 +505,10 @@ func (h *AdminHandler) TestTelegram(c *gin.Context) {
 		c.String(http.StatusBadGateway, "Telegram test notification failed. Check the bot token and chat ID.")
 		return
 	}
+	audit.Record(c, h.client, audit.Event{
+		Action: "admin.telegram.test", EntityType: "admin_config", EntityID: "1",
+		Summary: "sent Telegram test notification",
+	})
 	c.String(http.StatusOK, "Test notification sent successfully.")
 }
 

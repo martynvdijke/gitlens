@@ -16,6 +16,8 @@ type Tx struct {
 	AdminConfig *AdminConfigClient
 	// ApiToken is the client for interacting with the ApiToken builders.
 	ApiToken *ApiTokenClient
+	// AuditLog is the client for interacting with the AuditLog builders.
+	AuditLog *AuditLogClient
 	// CommitActivity is the client for interacting with the CommitActivity builders.
 	CommitActivity *CommitActivityClient
 	// DeviceToken is the client for interacting with the DeviceToken builders.
@@ -161,6 +163,7 @@ func (tx *Tx) Client() *Client {
 func (tx *Tx) init() {
 	tx.AdminConfig = NewAdminConfigClient(tx.config)
 	tx.ApiToken = NewApiTokenClient(tx.config)
+	tx.AuditLog = NewAuditLogClient(tx.config)
 	tx.CommitActivity = NewCommitActivityClient(tx.config)
 	tx.DeviceToken = NewDeviceTokenClient(tx.config)
 	tx.Event = NewEventClient(tx.config)

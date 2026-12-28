@@ -11,12 +11,14 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"gitlens/ent"
 	"gitlens/ent/repository"
 	"gitlens/ent/user"
+	"gitlens/internal/audit"
 	"gitlens/internal/demo"
 	"gitlens/internal/deploy"
 	"gitlens/internal/sync"
@@ -188,6 +190,12 @@ func (h *WebhookHandler) HandlePush(c *gin.Context) {
 
 	if err := h.verifySignature(c, body); err != nil {
 		log.Printf("Webhook: %v", err)
+		audit.Record(c, h.client, audit.Event{
+			ActorType: "system", ActorUsername: "github-webhook", AuthMethod: "webhook",
+			Action: "webhook.github.rejected", EntityType: "webhook", Outcome: "denied",
+			HTTPStatus: http.StatusUnauthorized, Summary: "GitHub webhook rejected: signature verification failed",
+			Metadata: map[string]any{"provider": "github", "reason": "invalid_signature"},
+		})
 		c.Status(http.StatusUnauthorized)
 		return
 	}
@@ -251,6 +259,12 @@ func (h *WebhookHandler) handlePushEvent(c *gin.Context, body []byte) {
 		if ent.IsNotFound(err) {
 			if repo := h.autoImportRepo(ctx, &payload); repo != nil {
 				log.Printf("Webhook: auto-imported %s — syncing", repo.FullName)
+				audit.Record(c, h.client, audit.Event{
+					ActorType: "system", ActorUsername: "github-webhook", AuthMethod: "webhook",
+					Action: "repository.auto_import", EntityType: "repository", EntityID: strconv.Itoa(repo.ID),
+					Summary:  "GitHub push webhook auto-imported repository " + repo.FullName,
+					Metadata: map[string]any{"repo": repo.FullName, "repo_id": repo.ID},
+				})
 				go h.syncer.SyncOne(context.Background(), repo)
 			}
 			c.Status(http.StatusOK)
@@ -262,6 +276,12 @@ func (h *WebhookHandler) handlePushEvent(c *gin.Context, body []byte) {
 	}
 
 	log.Printf("Webhook: push to %s/%s — syncing", repo.Owner, repo.Name)
+	audit.Record(c, h.client, audit.Event{
+		ActorType: "system", ActorUsername: "github-webhook", AuthMethod: "webhook",
+		Action: "webhook.github.push", EntityType: "repository", EntityID: strconv.Itoa(repo.ID),
+		Summary:  "GitHub push webhook for " + repo.FullName + " triggered sync",
+		Metadata: map[string]any{"repo": repo.FullName, "repo_id": repo.ID, "ref": payload.Ref},
+	})
 	go h.syncer.SyncOne(context.Background(), repo)
 
 	c.Status(http.StatusOK)

@@ -15,6 +15,7 @@ import (
 	"gitlens/ent/event"
 	"gitlens/ent/repository"
 	"gitlens/ent/user"
+	"gitlens/internal/audit"
 	"gitlens/internal/github"
 	appsync "gitlens/internal/sync"
 
@@ -161,7 +162,27 @@ func (h *MCPHandler) Handle(c *gin.Context) {
 	c.Header("MCP-Protocol-Version", mcpNegotiateProtocol(req))
 	c.Header("Cache-Control", "no-store")
 
+	toolName, toolArgs := mcpToolCallInfo(req)
 	result, rpcErr := h.dispatch(c.Request.Context(), userID, req)
+	if mcpIsWriteTool(toolName) {
+		outcome := "success"
+		summary := "invoked MCP write tool " + toolName
+		if rpcErr != nil {
+			outcome = "failure"
+			summary = "MCP write tool " + toolName + " failed"
+		} else if !mcpWritesEnabled() {
+			outcome = "denied"
+			summary = "MCP write tool " + toolName + " denied: writes disabled"
+		}
+		meta := map[string]any{"tool": toolName, "arguments": map[string]any{}}
+		if args, ok := toolArgs.(map[string]any); ok && len(args) > 0 {
+			meta["arguments"] = args
+		}
+		audit.Record(c, h.client, audit.Event{
+			Action: "mcp." + toolName, EntityType: "mcp_tool", EntityID: toolName,
+			Outcome: outcome, Summary: summary, Metadata: meta,
+		})
+	}
 	if rpcErr != nil {
 		c.JSON(http.StatusOK, rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: rpcErr})
 		return
@@ -1062,4 +1083,20 @@ func (h *MCPHandler) toolListEvents(ctx context.Context, userID int64, rawArgs j
 		"events": out,
 		"count":  len(out),
 	}, nil
+}
+
+// mcpToolCallInfo extracts the tool name and arguments from a tools/call
+// request so write invocations can be audited with safe context.
+func mcpToolCallInfo(req rpcRequest) (string, any) {
+	if req.Method != "tools/call" || len(req.Params) == 0 {
+		return "", nil
+	}
+	var params struct {
+		Name      string `json:"name"`
+		Arguments any    `json:"arguments"`
+	}
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		return "", nil
+	}
+	return params.Name, params.Arguments
 }
