@@ -1,3 +1,10 @@
+# [1.58.0](https://github.com/martynvdijke/gitlens/compare/v1.57.1...v1.58.0) (2026-12-28)
+
+
+### Features
+
+* add account and operation audit logging ([#119](https://github.com/martynvdijke/gitlens/issues/119)) ([e7671aa](https://github.com/martynvdijke/gitlens/commit/e7671aa9a42f825fed928de4b2af72daddb86931))
+
 ## [1.57.1](https://github.com/martynvdijke/gitlens/compare/v1.57.0...v1.57.1) (2026-12-27)
 
 # [1.57.0](https://github.com/martynvdijke/gitlens/compare/v1.56.3...v1.57.0) (2026-12-27)
